@@ -1,0 +1,83 @@
+"""Runs the add-on's sync hook with Anki's GUI stubbed out, against a live server."""
+
+import importlib.util
+import socket
+import sys
+import threading
+import time
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import MagicMock
+
+import pytest
+import uvicorn
+from anki.collection import Collection
+
+from rusuban import store
+from rusuban.server import create_app
+
+ADDON = Path(__file__).parent.parent / "addon"
+
+
+@pytest.fixture
+def addon(monkeypatch):
+    for name in ("aqt", "aqt.qt", "aqt.utils"):
+        monkeypatch.setitem(sys.modules, name, MagicMock())
+    spec = importlib.util.spec_from_file_location(
+        "rusuban_addon", ADDON / "__init__.py", submodule_search_locations=[str(ADDON)]
+    )
+    module = importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, "rusuban_addon", module)
+    spec.loader.exec_module(module)
+    return module
+
+
+def run_hook(addon):
+    addon.after_sync()
+    for thread in threading.enumerate():
+        if thread is not threading.current_thread() and not thread.daemon:
+            thread.join(10)
+
+
+def test_hook_uploads_and_reports(addon, tmp_path, monkeypatch):
+    monkeypatch.setenv("RUSUBAN_DATA_DIR", str(tmp_path / "mirror"))
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    server = uvicorn.Server(uvicorn.Config(create_app(), port=port, log_level="error"))
+    threading.Thread(target=server.run, daemon=True).start()
+    while not server.started:
+        time.sleep(0.05)
+
+    col = Collection(str(tmp_path / "c.anki2"))
+    col.db.execute("update col set ls = scm")  # as if already synced
+    addon.mw = SimpleNamespace(
+        col=col,
+        pm=SimpleNamespace(name="My Profile"),
+        addonManager=SimpleNamespace(
+            getConfig=lambda _: {"server_url": f"http://127.0.0.1:{port}"}
+        ),
+        taskman=SimpleNamespace(run_on_main=lambda f: f()),
+    )
+    messages = []
+    monkeypatch.setattr(addon, "_report", lambda message, manual: messages.append(message))
+    try:
+        run_hook(addon)
+        run_hook(addon)
+    finally:
+        server.should_exit = True
+    assert "full sync complete" in messages[0]
+    assert "delta sync complete" in messages[1]
+    assert store.profiles() == ["My Profile"]
+
+
+def test_hook_explains_a_stopped_server(addon, monkeypatch):
+    addon.mw = SimpleNamespace(
+        col=object(),
+        pm=SimpleNamespace(name="p"),
+        addonManager=SimpleNamespace(getConfig=lambda _: {"server_url": "http://127.0.0.1:1"}),
+    )
+    messages = []
+    monkeypatch.setattr(addon, "_report", lambda message, manual: messages.append(message))
+    run_hook(addon)
+    assert "isn't running" in messages[0]
