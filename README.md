@@ -21,7 +21,7 @@ docker run -d -p 127.0.0.1:8787:8787 -v rusuban:/data ghcr.io/ollie-experiments/
 ```
 
 On first launch the server generates an API token, prints it and saves it to
-`~/Library/Application Support/Rusuban/token`. Every request must send it as
+`~/Library/Application Support/Rusuban/token`. Every request except `/ping` must send it as
 `Authorization: Bearer <token>`. To read it again:
 
 ```bash
@@ -40,7 +40,7 @@ delete the file and restart the server.
 `GET /ping` returns the commit the server is running:
 
 ```bash
-curl -H "Authorization: Bearer <token>" http://127.0.0.1:8787/ping
+curl http://127.0.0.1:8787/ping
 ```
 
 Install the add-on, then restart Anki:

@@ -1,4 +1,4 @@
-"""Every HTTP request must carry the API token."""
+"""Every HTTP request except /ping must carry the API token."""
 
 import os
 import secrets
@@ -35,7 +35,8 @@ class RequireToken:
         self.token = token.encode()
 
     async def __call__(self, scope, receive, send):
-        if scope["type"] != "lifespan" and not self._allowed(scope):
+        public = scope.get("path") == "/ping"
+        if scope["type"] != "lifespan" and not public and not self._allowed(scope):
             response = JSONResponse(
                 {"error": "missing or invalid token"},
                 status_code=401,
