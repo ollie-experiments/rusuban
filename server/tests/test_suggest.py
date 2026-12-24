@@ -54,7 +54,7 @@ def test_bad_suggestions_are_refused(synced):
     nid = note_id(desk)
     for item, message in [
         (suggest.Edit(action="edit", note_id=nid, front="first"), "Same as"),
-        (suggest.Unsuspend(action="unsuspend", note_id=nid), "no suspended"),
+        (suggest.Unsuspend(action="unsuspend", note_id=nid), "isn't suspended"),
     ]:
         with pytest.raises(ValueError, match=f"Change 1: .*{message}"):
             suggest.suggest_changes([item])

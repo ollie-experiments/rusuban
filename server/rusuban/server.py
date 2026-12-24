@@ -32,13 +32,21 @@ Writes are only proposals: they are queued for the user to apply, and notes don'
 then. Reads list queued changes under `pending`; check them before proposing more, and revise or
 discard one rather than proposing it again.
 Cloze notes keep {{c1::...}} markup in `front`. Notes such as image occlusion have no text.
-Card state is new, learning, review or relearning; `suspended` is separate from state.
+Card state is new, learning, review or relearning; suspension is separate from state.
+A note is suspended only if all of its cards are; unsuspending it unsuspends them all.
 Review ratings: 1 again, 2 hard, 3 good, 4 easy."""
 
-SEARCH_HELP = """Find cards by text, deck (with subdecks), tag (with subtags), state or
+SEARCH_HELP = """Find notes by text, deck (with subdecks), tag (with subtags), state or
 suspension. All matching ignores case. order: new_position, lapses, difficulty, due or newest.
-Fails if more than 100 cards match, so search narrowly. pending_new_notes holds queued notes
-that would match; text is matched against existing notes as they are now, not queued edits.
+Returns one entry per note with all its cards; a note matches if one of its cards passes deck,
+state; suspended is about the whole note. Fails if more than 100 notes match, so search narrowly. pending_new_notes
+holds queued notes that would match; text is matched against existing notes as they are now,
+not queued edits.
+
+By default each card gives only its number (N of a {{cN:: cloze) and state, and
+cloze notes leave out extra, although text also matches it. Set include_details for extra and
+for scheduling: card id, flag, due date, new position, interval, reps, lapses, stability and
+difficulty. Tags are never returned. Use get_note for tags, and before judging or editing a note.
 
 Avoid filtering by subdeck: relevant cards filed elsewhere won't be surfaced. A text search
 is more comprehensive.
@@ -104,19 +112,19 @@ def tool(function, description, read_only=True, destructive=False, ui=None):
 
 
 tool(queries.overview, "Totals and how old the data is.")
-tool(queries.list_decks, "Every deck with its daily limits and card counts (excluding subdecks).")
+tool(queries.list_decks, "Every deck with its daily limits, and note and card counts (excluding subdecks).")
 tool(
     queries.list_tags,
-    "Tags with card and suspended counts, optionally filtered by prefix (any case)."
+    "Tags with note, card and suspended note counts, optionally filtered by prefix (any case)."
     " Fails if more than 100 tags match.",
 )
 tool(
-    queries.search_cards,
+    queries.search_notes,
     SEARCH_HELP,
 )
 tool(
     queries.get_note,
-    "One note, with its fields as HTML, its cards and their review history, and any"
+    "One note, with its fields as HTML, its tags, its cards and their review history, and any"
     " queued changes.",
 )
 tool(queries.review_summary, "Daily reviews, new cards, lapses and retention for recent days.")
@@ -149,7 +157,7 @@ tool(
     " all tags. Editing a note again merges into its pending edit.",
     read_only=False,
 )
-tool(changes.unsuspend_note, "Propose unsuspending all of a note's cards.", read_only=False)
+tool(changes.unsuspend_note, "Propose unsuspending a suspended note, which unsuspends all of its cards.", read_only=False)
 tool(
     changes.create_note,
     "Propose a new note in an existing deck, using an existing note type. front and extra are"

@@ -98,9 +98,13 @@ everything again, which removes unselected decks from the server.
 
 ## Searching
 
-`search_cards` takes `text` with whole words, `and`, `or`, `not`, brackets, `"phrases"`
+`search_notes` returns one entry per note, with its cards. It takes `text` with whole words, `and`, `or`, `not`, brackets, `"phrases"`
 and `furo*`, `*mide` or `*osem*` (3 characters or more). Operators work in any case;
 quote them to search for the word. All matching ignores case.
+
+Results give each card's number and state, leaving out tags, scheduling and, on cloze notes,
+`extra`; `include_details` adds all but the tags. A note counts as suspended only if all its
+cards are, in searches, in suspended counts and when unsuspending, which unsuspends every card.
 
 Searches and tag lists with more than 100 results fail, asking the agent
 to narrow them.
@@ -110,7 +114,7 @@ to narrow them.
 Agents can edit a note's text and tags, unsuspend it, or create one (`edit_note`,
 `unsuspend_note`, `create_note`, or several at once with `batch_note`). These are only
 queued: your AnkiWeb collection stays the source of truth, and the server's copy changes
-only by syncing. `get_note` and `search_cards` show what is queued alongside the current
+only by syncing. `get_note` and `search_notes` show what is queued alongside the current
 note, and agents can revise it (`update_pending_change`) or withdraw it
 (`discard_pending_change`). Repeated edits of a note merge into one.
 

@@ -207,9 +207,10 @@ def _edit(db, note_id, sent):
 
 def _unsuspend(db, note_id):
     _note(db, note_id)
-    query = "select 1 from cards where note_id = ? and suspended"
-    if not db.execute(query, (note_id,)).fetchone():
-        raise ValueError(f"Note {note_id} has no suspended cards")
+    # a note is suspended only if all of its cards are
+    query = "select min(suspended) from cards where note_id = ?"
+    if not db.execute(query, (note_id,)).fetchone()[0]:
+        raise ValueError(f"Note {note_id} isn't suspended")
     return _find(db, "unsuspend", note_id) or _add(db, "unsuspend", note_id, {}, {})
 
 

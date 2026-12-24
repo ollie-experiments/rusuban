@@ -1,5 +1,6 @@
 """Read-only questions an agent can ask of the mirror."""
 
+import re
 import sqlite3
 import time
 from contextlib import closing
@@ -9,18 +10,25 @@ from . import changes, search, store
 # more results than this is an error, so that the agent narrows its search
 MAX_RESULTS = 100
 
+# `card` is the card's number within its note, which for cloze notes is N in {{cN::
 CARD_SELECT = """
-select c.id as card_id, c.note_id, d.name as deck, c.state, c.suspended, c.flag,
-       c.due_date, c.new_position, c.interval_days, c.reps, c.lapses,
-       c.stability, c.difficulty, n.tags, n.front, n.extra
-from cards c join notes n on n.id = c.note_id left join decks d on d.id = c.deck_id
+select c.note_id, c.ord + 1 as card, c.id as card_id, d.name as deck, c.state, c.suspended,
+       c.flag, c.due_date, c.new_position, c.interval_days, c.reps, c.lapses,
+       c.stability, c.difficulty
+from cards c left join decks d on d.id = c.deck_id
 """
+# what a search says about each card without include_details
+CARD_BASICS = ("card", "state")
+# true of a card if its note is suspended, meaning that all of the note's cards are
+NOTE_SUSPENDED = "(select min(suspended) from cards where note_id = c.note_id)"
+CLOZE = re.compile(r"\{\{c\d+(,\d+)*::")
+# a note sorts by whichever of its matching cards comes first
 ORDERS = {
-    "new_position": "c.new_position is null, c.new_position",
-    "lapses": "c.lapses desc",
-    "difficulty": "c.difficulty desc",
-    "due": "c.due_date is null, c.due_date",
-    "newest": "c.id desc",
+    "new_position": "min(c.new_position) is null, min(c.new_position)",
+    "lapses": "max(c.lapses) desc",
+    "difficulty": "max(c.difficulty) desc",
+    "due": "min(c.due_date) is null, min(c.due_date)",
+    "newest": "max(c.id) desc",
 }
 
 
@@ -49,10 +57,11 @@ def overview():
     with closing(store.open_readonly()) as db:
         meta = dict(db.execute("select key, value from meta"))
         totals = db.execute(
-            "select count(*) as cards, coalesce(sum(suspended), 0) as suspended,"
+            "select count(*) as cards,"
+            f" count(distinct case when {NOTE_SUSPENDED} then c.note_id end) as suspended,"
             " coalesce(sum(state = 'new' and not suspended), 0) as new_unsuspended,"
             " coalesce(sum(due_date <= date('now', 'localtime') and not suspended), 0)"
-            " as due_now from cards"
+            " as due_now from cards c"
         ).fetchone()
         return {
             "minutes_since_sync": round((time.time() - float(meta["synced_at"])) / 60),
@@ -67,7 +76,9 @@ def list_decks():
         return _rows(
             db,
             "select d.name, d.new_per_day, d.reviews_per_day, d.desired_retention,"
-            " count(c.id) as cards, coalesce(sum(c.suspended), 0) as suspended,"
+            " count(distinct c.note_id) as notes,"
+            " count(c.id) as cards,"
+            f" count(distinct case when {NOTE_SUSPENDED} then c.note_id end) as suspended,"
             " coalesce(sum(c.state = 'new' and not c.suspended), 0) as new_unsuspended"
             " from decks d left join cards c on c.deck_id = d.id"
             " group by d.id order by d.name",
@@ -78,54 +89,85 @@ def list_tags(prefix: str = ""):
     with closing(store.open_readonly()) as db:
         counts = {}
         for row in db.execute(
-            "select n.tags, count(*) as cards, sum(c.suspended) as suspended"
+            "select n.tags, count(*) as cards, min(c.suspended) as suspended"
             " from cards c join notes n on n.id = c.note_id group by n.id"
         ):
             for tag in row["tags"].split():
                 if store.fold(tag).startswith(store.fold(prefix)):
-                    entry = counts.setdefault(tag, {"tag": tag, "cards": 0, "suspended": 0})
+                    entry = counts.setdefault(tag, {"tag": tag, "notes": 0, "cards": 0, "suspended": 0})
+                    entry["notes"] += 1
                     entry["cards"] += row["cards"]
                     entry["suspended"] += row["suspended"]
         if len(counts) > MAX_RESULTS:
             raise ValueError(
                 f"{len(counts)} tags match, more than {MAX_RESULTS}. Give a longer prefix."
             )
-        return sorted(counts.values(), key=lambda e: -e["cards"])
+        return sorted(counts.values(), key=lambda e: -e["notes"])
 
 
-def search_cards(
+def search_notes(
     text: str | None = None,
     deck: str | None = None,
     tag: str | None = None,
     state: str | None = None,
     suspended: bool | None = None,
     order: str = "new_position",
+    include_details: bool = False,
 ):
     order = _choice("order", order, tuple(ORDERS))
     if state:
         state = _choice("state", state, ("new", "learning", "review", "relearning"))
     filters = (text, deck, tag, state, suspended)
-    count = "select count(*) from cards c join notes n on n.id = c.note_id"
+    tables = " from cards c join notes n on n.id = c.note_id"
     with closing(store.open_readonly()) as db:
         queued = changes.pending(db)
         condition, args = _where(db, *filters)
-        total = db.execute(count + condition, args).fetchone()[0]
+        total = db.execute("select count(distinct n.id)" + tables + condition, args).fetchone()[0]
         new_notes = _matching_new(db, queued, filters)
         if total + len(new_notes) > MAX_RESULTS:
             raise ValueError(
-                f"{total + len(new_notes)} cards match, more than {MAX_RESULTS}."
+                f"{total + len(new_notes)} notes match, more than {MAX_RESULTS}."
                 " Make the search narrower: add words to text, or filter by deck, tag,"
                 " state or suspended."
             )
-        cards = _rows(db, CARD_SELECT + condition + f" order by {ORDERS[order]}, c.id", args)
-    for card in cards:
-        if found := [c for c in queued if c["note_id"] == card["note_id"]]:
-            card["pending"] = found
-    return {"cards": cards, "pending_new_notes": new_notes}
+        found = db.execute(
+            "select n.id, n.front, n.extra" + tables + condition
+            + f" group by n.id order by {ORDERS[order]}, n.id",
+            args,
+        ).fetchall()
+        notes = [_found(db, row, include_details) for row in found]
+    for note in notes:
+        if waiting := [c for c in queued if c["note_id"] == note["note_id"]]:
+            note["pending"] = waiting
+    # copies, without the tags
+    new_notes = [
+        c | {"data": {k: v for k, v in c["data"].items() if k != "tags"}} for c in new_notes
+    ]
+    return {"notes": notes, "pending_new_notes": new_notes}
+
+
+def _found(db, row, include_details):
+    """One search result: the note, with all of its cards."""
+    cards = _rows(db, CARD_SELECT + " where c.note_id = ? order by c.ord", (row["id"],))
+    note = {"note_id": row["id"], "suspended": all(card["suspended"] for card in cards)}
+    decks = {card["deck"] for card in cards}
+    if len(decks) == 1:
+        note["deck"] = decks.pop()
+    note["front"] = row["front"]
+    # a cloze note's extra is background; on other notes it's the answer
+    if row["extra"] and (include_details or not CLOZE.search(row["front"])):
+        note["extra"] = row["extra"]
+    # "deck" stays on the cards only when the note's cards are in different decks
+    skip = {"note_id"} | ({"deck"} if "deck" in note else set())
+    keys = cards[0].keys() if include_details else (*CARD_BASICS, "deck")
+    note["cards"] = [
+        {k: card[k] for k in keys if k not in skip and card[k] is not None} for card in cards
+    ]
+    return note
 
 
 def _where(db, text, deck, tag, state, suspended):
-    """The WHERE clause and arguments for search_cards' filters."""
+    """The WHERE clause and arguments for search_notes' filters."""
     where, args = [], []
     if text and (found := search.condition(db, text)):
         where.append(found[0])
@@ -146,7 +188,7 @@ def _where(db, text, deck, tag, state, suspended):
         where.append("c.state = ?")
         args.append(state)
     if suspended is not None:
-        where.append("c.suspended = ?")
+        where.append(f"{NOTE_SUSPENDED} = ?")
         args.append(int(suspended))
     return " where " + " and ".join(where) if where else "", args
 
@@ -206,8 +248,7 @@ def get_note(note_id: int):
                 note[field] = html
         cards = _rows(db, CARD_SELECT + " where c.note_id = ? order by c.ord", (note_id,))
         for card in cards:
-            for key in ("note_id", "tags", "front", "extra"):
-                del card[key]
+            del card["note_id"]
             card["reviews"] = _rows(
                 db,
                 "select datetime(id / 1000, 'unixepoch', 'localtime') as time,"
@@ -216,7 +257,8 @@ def get_note(note_id: int):
             )
         if queued := changes.pending(db, note_id):
             note["pending"] = queued
-        return note | {"cards": cards}
+        suspended = bool(cards) and all(card["suspended"] for card in cards)
+        return note | {"suspended": suspended, "cards": cards}
 
 
 def review_summary(days: int = 30, deck: str | None = None):
@@ -235,6 +277,7 @@ def review_summary(days: int = 30, deck: str | None = None):
         return _rows(
             db,
             f"select {day} as day, count(*) as reviews,"
+            " count(distinct (select note_id from cards where id = r.card_id)) as notes,"
             " count(distinct r.card_id) as cards,"
             " sum(not exists (select 1 from revlog p where p.card_id = r.card_id"
             "     and p.id < r.id and p.rating > 0)) as new_cards,"

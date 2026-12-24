@@ -205,13 +205,43 @@ def test_queries(setup):
     desk.review(1)
     desk.sync()
     push(desk, client)
-    [card] = queries.search_cards(text="furosemide", deck="Med")["cards"]
+    [card] = queries.search_notes(text="furosemide", deck="Med", include_details=True)["notes"]
     assert card["front"] == "{{c1::furosemide::drug}} is a loop diuretic"
     assert card["extra"] == "extra"
     assert queries.get_note(card["note_id"])["notetype"] == "Cloze"
     assert queries.overview()["notes"] == 2
     [day] = queries.review_summary()
     assert (day["reviews"], day["new_cards"], day["again"]) == (1, 1, 1)
+
+
+def test_search_gives_one_entry_per_note(setup):
+    desk, client, _ = setup
+    note = desk.add("{{c1::renin}} then {{c2::angiotensin}}", "background", "Med::Renal", "Cloze")
+    note.tags = ["Renal"]
+    desk.col.update_note(note)
+    desk.sync()
+    push(desk, client)
+    [found] = queries.search_notes("renin")["notes"]
+    assert "extra" not in found and "tags" not in found
+    assert found["cards"] == [{"card": n, "state": "new"} for n in (1, 2)]
+    # one unsuspended card makes the note unsuspended
+    first, second = desk.col.card_ids_of_note(note.id)
+    desk.col.sched.suspend_cards([first])
+    desk.sync()
+    push(desk, client)
+    assert not queries.search_notes("renin")["notes"][0]["suspended"]
+    assert queries.search_notes("renin", suspended=True)["notes"] == []
+    with pytest.raises(ValueError, match="isn't suspended"):
+        changes.unsuspend_note(note.id)
+    desk.col.sched.suspend_cards([second])
+    desk.sync()
+    push(desk, client)
+    assert queries.search_notes("renin", suspended=True)["notes"][0]["suspended"]
+    assert changes.unsuspend_note(note.id)["kind"] == "unsuspend"
+    [detailed] = queries.search_notes("renin", include_details=True)["notes"]
+    assert detailed["extra"] == "background" and "tags" not in detailed
+    assert all("new_position" in c and "stability" not in c for c in detailed["cards"])
+    assert queries.list_tags("renal") == [{"tag": "Renal", "notes": 1, "cards": 2, "suspended": 1}]
 
 
 @pytest.fixture
@@ -228,7 +258,7 @@ def searchable(setup):
 
 def found(text=None, **filters):
     """The first word of each matching note."""
-    return sorted(c["front"].split()[0] for c in queries.search_cards(text, **filters)["cards"])
+    return sorted(c["front"].split()[0] for c in queries.search_notes(text, **filters)["notes"])
 
 
 @pytest.mark.parametrize("text, expected", [
@@ -307,7 +337,7 @@ def test_too_many_results_are_refused(setup):
     desk.sync()
     push(desk, client)
     for text, total in ((None, 3002), ("*ending", 3000)):
-        with pytest.raises(ValueError, match=f"^{total} cards match"):
+        with pytest.raises(ValueError, match=f"^{total} notes match"):
             found(text)
     assert found("card7ending") == ["card7ending"]
 
@@ -350,7 +380,7 @@ def test_mcp_endpoint(setup):
     tools = rpc("tools/list", {})["tools"]
     read_only = {t["name"] for t in tools if t["annotations"]["readOnlyHint"]}
     assert read_only == {
-        "overview", "list_decks", "list_tags", "search_cards",
+        "overview", "list_decks", "list_tags", "search_notes",
         "get_note", "review_summary", "list_pending_changes",
         "suggest_changes", "get_suggestion_status",
     }
@@ -362,10 +392,10 @@ def test_mcp_endpoint(setup):
     schemas = {tool["name"]: tool["inputSchema"]["properties"] for tool in tools}
     assert schemas["review_summary"]["days"]["type"] == "integer"
     assert schemas["get_note"]["note_id"]["type"] == "integer"
-    assert {"type": "boolean"} in schemas["search_cards"]["suspended"]["anyOf"]
+    assert {"type": "boolean"} in schemas["search_notes"]["suspended"]["anyOf"]
     for name, arguments in [
         ("overview", {}), ("list_decks", {}), ("list_tags", {}),
-        ("search_cards", {"text": "first"}),
+        ("search_notes", {"text": "first"}),
         ("review_summary", {"days": 7}),
     ]:
         result = rpc("tools/call", {"name": name, "arguments": arguments})
@@ -385,7 +415,7 @@ def test_mcp_endpoint(setup):
         result = rpc("tools/call", {"name": name, "arguments": arguments})
         assert not result.get("isError"), (name, result)
     error = rpc("tools/call", {"name": "unsuspend_note", "arguments": {"note_id": note_id}})
-    assert error["isError"] and "no suspended cards" in error["content"][0]["text"]
+    assert error["isError"] and "isn't suspended" in error["content"][0]["text"]
     error = rpc("tools/call", {"name": "get_note", "arguments": {"note_id": 0}})
     assert error["isError"] and "No note with id" in error["content"][0]["text"]
 
@@ -421,7 +451,7 @@ def test_each_key_has_its_own_data(tmp_path, monkeypatch, sync_endpoint):
             headers = {"authorization": f"Bearer {key}", "accept": accept}
             body = {
                 "jsonrpc": "2.0", "id": 1, "method": "tools/call",
-                "params": {"name": "search_cards", "arguments": {}},
+                "params": {"name": "search_notes", "arguments": {}},
             }
             result = client.post("/mcp", json=body, headers=headers).json()["result"]
             text = json.dumps(result)

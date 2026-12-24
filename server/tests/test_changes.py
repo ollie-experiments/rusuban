@@ -51,9 +51,9 @@ def test_reads_show_pending_but_keep_the_current_state(synced):
     note = queries.get_note(nid)
     assert note["front"] == "first"
     assert note["pending"][0]["data"] == {"front": "proposed"}
-    [card] = queries.search_cards("first")["cards"]
+    [card] = queries.search_notes("first")["notes"]
     assert card["pending"][0]["note_id"] == nid
-    assert queries.search_cards("proposed")["cards"] == []
+    assert queries.search_notes("proposed")["notes"] == []
     assert queries.overview()["pending_changes"] == 1
 
 
@@ -66,7 +66,7 @@ def test_pending_new_notes_are_searchable(synced):
     changes.create_note("Basic", "med::renal", "<b>Spironolactone</b>", tags=["K::sparing"])
 
     def found(text=None, **filters):
-        return len(queries.search_cards(text, **filters)["pending_new_notes"])
+        return len(queries.search_notes(text, **filters)["pending_new_notes"])
 
     assert found() == found("spiron*") == found("*lactone") == 1
     assert found(deck="Med") == found(tag="k") == found(state="new", suspended=False) == 1
@@ -89,7 +89,7 @@ def test_bad_changes_are_refused(synced):
         (lambda: changes.edit_note(nid), "at least one"),
         (lambda: changes.edit_note(0, front="x"), "No note"),
         (lambda: changes.edit_note(nid, tags=["a b"]), "spaces"),
-        (lambda: changes.unsuspend_note(nid), "no suspended"),
+        (lambda: changes.unsuspend_note(nid), "isn't suspended"),
         (lambda: changes.create_note("Nope", "Default", "x"), "No note type"),
         (lambda: changes.create_note("Basic", "Default", " "), "empty"),
         (lambda: changes.update_pending_change(9, front="x"), "No pending"),
