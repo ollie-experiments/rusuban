@@ -64,6 +64,7 @@ def test_hook_uploads_and_reports(addon, tmp_path, monkeypatch):
     )
     messages = []
     monkeypatch.setattr(addon, "_report", lambda message, manual: messages.append(message))
+    monkeypatch.setattr(addon, "_fail", messages.append)
     try:
         run_hook(addon)  # no token configured yet
         config["token"] = "test-token"
@@ -86,6 +87,6 @@ def test_hook_explains_a_stopped_server(addon, monkeypatch):
         addonManager=SimpleNamespace(getConfig=lambda _: {"server_url": "http://127.0.0.1:1"}),
     )
     messages = []
-    monkeypatch.setattr(addon, "_report", lambda message, manual: messages.append(message))
+    monkeypatch.setattr(addon, "_fail", messages.append)
     run_hook(addon)
     assert "isn't running" in messages[0]

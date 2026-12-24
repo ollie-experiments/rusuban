@@ -1,5 +1,6 @@
 """Sends changes to the Rusuban server after each AnkiWeb sync."""
 
+import functools
 import gzip
 import json
 import threading
@@ -12,7 +13,7 @@ from pathlib import Path
 from aqt import gui_hooks, mw
 from aqt.addons import AddonsDialog, ConfigEditor
 from aqt.qt import QAction, QMenu, qconnect
-from aqt.utils import showInfo, tooltip
+from aqt.utils import showInfo, showWarning, tooltip
 
 from . import export
 
@@ -49,14 +50,27 @@ def _report(message, manual):
         tooltip(message.replace("\n", "<br>"))
 
 
+def _fail(explanation):
+    """A modal dialog, for syncs the user started and automatic ones alike."""
+    showWarning(
+        f"{explanation}\n\nAnki itself is unaffected. The next successful Rusuban sync"
+        " will send anything that was missed.",
+        title="Rusuban sync failed",
+    )
+
+
 def _describe(error):
-    if isinstance(error, urllib.error.HTTPError) and error.code == 401:
-        return 'Rusuban rejected the token. Set "token" in the Rusuban add-on config.'
     if isinstance(error, urllib.error.HTTPError):
-        return f"Rusuban sync failed: server returned {error.code}."
+        if error.code == 401:
+            return 'The server rejected the token. Set "token" in Tools > Rusuban > Configure.'
+        if error.code == 409:
+            return "The server's copy changed during this sync. Sync again."
+        return f"The server returned error {error.code}. Its log has the details."
     if isinstance(error, urllib.error.URLError):
-        return "Rusuban server isn't running. Start it with: uv run rusuban"
-    return f"Rusuban sync failed: {error}"
+        if isinstance(error.reason, ConnectionRefusedError):
+            return "The server isn't running. Start it with: uv run rusuban"
+        return f"Couldn't reach the server: {error.reason}"
+    return f"{type(error).__name__}: {error}"
 
 
 def _summary(result):
@@ -98,11 +112,11 @@ def _upload(url, token, payload, profile, manual):
         result = _request(url, token, payload, timeout=60)
         # recorded here, not on the main thread, so a sync on quit still counts
         _record_sync(profile)
-        message = _summary(result)
+        report = functools.partial(_report, _summary(result), manual)
     except Exception as error:
-        message = _describe(error)
+        report = functools.partial(_fail, _describe(error))
     try:
-        mw.taskman.run_on_main(lambda: _report(message, manual))
+        mw.taskman.run_on_main(report)
     except RuntimeError:  # Anki is quitting
         pass
 
@@ -118,7 +132,7 @@ def after_sync():
         # read on the main thread: Anki may close the collection right after this
         payload = export.read(mw.col, bookmark)
     except Exception as error:
-        _report(_describe(error), manual)
+        _fail(_describe(error))
         return
     if payload is None:
         _report("Rusuban skipped: the AnkiWeb sync didn't finish.", manual)
