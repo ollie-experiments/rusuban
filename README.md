@@ -20,6 +20,11 @@ not encrypted:
 docker run -d -p 127.0.0.1:8787:8787 -v rusuban:/data ghcr.io/ollie-experiments/rusuban
 ```
 
+To reach the server through a tunnel or reverse proxy, name its hostname in
+`RUSUBAN_ALLOWED_HOSTS` (comma-separated), for example with
+`-e RUSUBAN_ALLOWED_HOSTS=rusuban.example.com`. Other hostnames get
+`Invalid host header`. Use `https://` only, or the token travels unencrypted.
+
 On first launch the server generates an API token, prints it and saves it to
 `~/Library/Application Support/Rusuban/token`. Every request except `/ping` must send it as
 `Authorization: Bearer <token>`. To read it again:

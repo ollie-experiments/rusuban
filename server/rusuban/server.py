@@ -11,6 +11,7 @@ from pathlib import Path
 import uvicorn
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
+from mcp.server.transport_security import TransportSecuritySettings
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.requests import Request
@@ -18,7 +19,7 @@ from starlette.responses import JSONResponse
 
 from . import auth, queries, store
 
-# the Docker image binds 0.0.0.0; requests must still be addressed to localhost
+# the Docker image binds 0.0.0.0; see allowed_hosts() for which requests it answers
 HOST = os.environ.get("RUSUBAN_HOST", "127.0.0.1")
 PORT = int(os.environ.get("RUSUBAN_PORT", 8787))
 
@@ -110,10 +111,21 @@ async def post_changes(request: Request):
         return JSONResponse({"error": "bookmark changed"}, status_code=409)
 
 
+def allowed_hosts():
+    """localhost, plus names from RUSUBAN_ALLOWED_HOSTS such as a tunnel's."""
+    extra = os.environ.get("RUSUBAN_ALLOWED_HOSTS", "").split(",")
+    return ["127.0.0.1", "localhost", *(host.strip() for host in extra if host.strip())]
+
+
 def create_app():
-    app = mcp.streamable_http_app(stateless_http=True, json_response=True, host=HOST)
+    app = mcp.streamable_http_app(
+        stateless_http=True,
+        json_response=True,
+        # the SDK's own check only knows localhost; TrustedHostMiddleware covers it
+        transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
+    )
     app.add_middleware(auth.RequireToken, token=auth.load_token())
-    app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=allowed_hosts())
     return app
 
 

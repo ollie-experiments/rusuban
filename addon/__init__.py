@@ -32,9 +32,11 @@ def _server():
     return url, config.get("token", "").strip()
 
 
-def _request(url, token, payload=None, timeout=2):
+def _request(url, token, payload=None, timeout=10):
     request = urllib.request.Request(url)
     request.add_header("Authorization", f"Bearer {token}")
+    # proxies such as Cloudflare may block urllib's default
+    request.add_header("User-Agent", "Rusuban-addon")
     if payload is not None:
         request.data = gzip.compress(json.dumps(payload).encode(), compresslevel=1)
         request.add_header("Content-Type", "application/json")
