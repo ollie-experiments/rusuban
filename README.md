@@ -132,7 +132,7 @@ The add-on can't apply the queue yet. It is served at:
 `suggest_changes` shows edits, unsuspensions and new notes in an
 [MCP App](https://github.com/modelcontextprotocol/ext-apps), for hosts that support them
 (others get a text summary). It takes the same items as `batch_note`, each with an optional
-`reason` (shown on hover, or from ⓘ on touch screens), plus a required
+`reason` (shown on hover; touch screens have a **Reasons** toggle), plus a required
 `session_id`: `new_session` on the first call in a chat, then the ID that call returns. A new set marks the session's
 earlier unsent sets as out of date. Tick the changes you want
 and press **Send to desktop Anki**, or

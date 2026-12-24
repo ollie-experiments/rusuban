@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Suggested changes</title>
+<title>Suggestions</title>
 <style>
 :root {
   color-scheme: light dark;
@@ -28,7 +28,7 @@ body { color: var(--ink); font: 15px/21px var(--font-sans, system-ui, sans-serif
 
 .card { background: var(--card); }
 html:not(.fullscreen) .card { border: 1px solid var(--line); }
-.head { display: flex; align-items: center; gap: 10px; padding: 12px 16px; min-height: 52px; font-weight: 600; }
+.head { display: flex; align-items: center; gap: 4px; padding: 12px 16px; min-height: 52px; font-weight: 600; }
 .title { flex: 1; }
 .counts { display: block; font-size: 13px; font-weight: 400; line-height: 18px; color: var(--muted); }
 button { height: 36px; padding: 0 16px; border: 0; border-radius: 8px; font: 600 14px var(--font-sans, system-ui, sans-serif);
@@ -55,16 +55,32 @@ button:disabled { background: var(--off); color: var(--off-ink); cursor: default
 .new { color: var(--new); }
 
 .row { position: relative; }
-/* at the cursor; under the card when opened by keyboard or touch */
+/* at the cursor, or under the card when opened by keyboard */
 .why { position: absolute; top: var(--y, calc(100% - 4px)); left: var(--x, 48px); z-index: 2; pointer-events: none;
-  width: max-content; max-width: min(360px, calc(100% - 64px));
-  padding: 8px 12px; border-radius: 4px; background: var(--card); color: color-mix(in srgb, var(--ink) 80%, var(--card)); border: 1px solid var(--line); font-size: 13px; line-height: 18px;
+  display: flex; gap: 7px; width: max-content; max-width: min(360px, calc(100% - 64px));
+  padding: 8px 12px 8px 10px; border-radius: 4px; background: var(--card); color: color-mix(in srgb, var(--ink) 80%, var(--card)); border: 1px solid var(--line); font-size: 13px; line-height: 18px;
   box-shadow: 0 2px 8px rgb(0 0 0 / .08); visibility: hidden; }
-.row.show .why, .row:has(:focus-visible) .why { visibility: visible; }
-@media (hover: hover) { .row:hover .why { visibility: visible; transition: visibility 0s .3s; } }
-/* touch screens can't hover, so they get a button */
-.info { display: none; height: 24px; padding: 0 4px; margin: -2px 0; background: transparent; color: var(--muted); font-size: 16px; }
-@media (hover: none) { .info { display: inline-block; } }
+@media (hover: hover) {
+  .row:hover .why, .row:has(:focus-visible) .why { visibility: visible; }
+  /* the popup stands apart from the card under it */
+  .why { background: light-dark(rgb(45 44 41 / .86), rgb(85 84 79 / .92)); color: #fff; border-color: transparent;
+    backdrop-filter: blur(4px); }
+  .row .why svg { color: inherit; }
+}
+/* touch screens can't hover, so a header toggle lists every reason under its card */
+.why svg { flex: none; color: var(--muted); }
+.reasons { display: none; align-items: center; gap: 6px; height: 32px; padding: 0 6px; background: transparent; color: var(--muted); }
+.switch { position: relative; width: 36px; height: 22px; border-radius: 11px; background: var(--off); transition: background .2s; }
+.switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%;
+  background: #fff; box-shadow: 0 1px 3px rgb(0 0 0 / .3); transition: transform .2s; }
+.on .switch { background: var(--accent); }
+.on .switch::after { transform: translateX(14px); }
+@media (hover: none) {
+  .reasons { display: inline-flex; }
+  .mode span { display: none; }  /* the icon alone leaves room for the switch */
+  .show-reasons .why { position: static; visibility: visible; width: auto; max-width: none; margin-top: 2px;
+    border: 0; box-shadow: none; background: var(--sent); }
+}
 .cz { text-decoration: underline 2px; text-decoration-color: color-mix(in srgb, currentColor 45%, transparent); text-underline-offset: 4px; }
 sup { font-size: 11px; line-height: 0; margin-left: 2px; }
 .html p, .html ul, .html ol, .html table { margin: 0; }
@@ -111,6 +127,7 @@ const state = {
   failed: false,
   ticked: new Set(),
   launcher: false,
+  reasons: true,    // touch screens: whether the reasons are listed
   width: 0,         // the width `launcher` was decided at
 };
 
@@ -323,7 +340,7 @@ function values(item, compact) {
       front && item.extra && !cloze ? side(item.extra, "extra") : null];
   }
   const changed = Object.keys(PREFIXES).filter((key) => key in item && !(cloze && key === "extra"));
-  // a change that isn't shown (tags, a cloze note's extra) still needs to say which note
+  // a change that isn't shown (a cloze note's extra) still needs to say which note
   if (!changed.length) return [side(front, "front")];
   return changed.flatMap((key) => {
     const after = side(item[key] || "(empty)", key, compact ? "" : "new");
@@ -332,19 +349,26 @@ function values(item, compact) {
   });
 }
 
-/** Keep the reason below and right of the mouse until it shows, then leave it there. */
+/** Keep the reason below and right of the mouse. */
 function followCursor(row, why) {
   row.addEventListener("pointermove", (event) => {
-    if (event.pointerType !== "mouse" || getComputedStyle(why).visibility === "visible") return;
+    if (event.pointerType !== "mouse") return;
     const box = row.getBoundingClientRect();
     const x = Math.min(event.clientX - box.left + 12, box.width - why.offsetWidth - 8);
     // above the cursor instead if the frame would cut it off
-    const fits = event.clientY + 18 + why.offsetHeight <= window.innerHeight;
-    const y = event.clientY - box.top + (fits ? 18 : -why.offsetHeight - 8);
+    const fits = event.clientY + 54 + why.offsetHeight <= window.innerHeight;
+    const y = event.clientY - box.top + (fits ? 54 : -why.offsetHeight - 24);
     row.style.setProperty("--x", `${x}px`);
     row.style.setProperty("--y", `${y}px`);
   });
   row.addEventListener("pointerleave", () => row.removeAttribute("style"));
+}
+
+function reasonBox(reason) {
+  const box = $("span", { className: "why" });
+  box.innerHTML = '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 17v-2.5C7.2 13.2 6 11.2 6 9a6 6 0 0 1 12 0c0 2.2-1.2 4.2-3 5.5V17zM10 21h4"/></svg>';
+  box.append($("span", { textContent: reason }));
+  return box;
 }
 
 function row(item) {
@@ -352,23 +376,17 @@ function row(item) {
   box.addEventListener("change", () => {
     state.ticked[box.checked ? "add" : "delete"](item.id);
     state.failed = false;
-    render();
-    app.querySelector(`[data-item="${item.id}"] input`)?.focus({ preventScroll: true });
+    // only the footer depends on the ticks; rebuilding the rows would lose the popup's position
+    app.querySelector(".foot").replaceChildren(...sendControls());
   });
-  let info = null, why = null;
-  if (item.reason) {
-    why = $("span", { className: "why", textContent: item.reason });
-    info = $("button", { className: "info", textContent: "ⓘ", ariaLabel: "Why this change" });
-    info.addEventListener("click", () => info.closest(".row").classList.toggle("show"));
-  }
+  const why = item.reason ? reasonBox(item.reason) : null;
   const label = $("label", { className: `row ${item.action}` }, box,
     $("div", { className: "body" },
       $("div", { className: "meta" },
         $("b", { className: "kind", textContent: LABELS[item.action] }),
-        info,
         $("span", { className: "deck", textContent: item.deck.split("::").join(" > ") })),
-      ...values(item, false).filter(Boolean)),
-    why);
+      ...values(item, false).filter(Boolean),
+      why));
   if (why) followCursor(label, why);
   label.dataset.item = item.id;
   return label;
@@ -392,18 +410,18 @@ function sendControls() {
   return [error, dismiss, button];
 }
 
-/** "Suggested changes"; in the chat, while open, with how many there are of each type. */
+/** "Suggestions"; in the chat, while open, with how many there are of each type. */
 function title() {
   const open = state.status === "open" || state.status === "sending";
   if (!state.items || !open || state.context.displayMode === "fullscreen") {
-    return $("span", { className: "title", textContent: "Suggested changes" });
+    return $("span", { className: "title", textContent: "Suggestions" });
   }
   const n = state.items.length;
   const count = (action) => state.items.filter((item) => item.action === action).length;
   const types = [["edit", "edit", "edits"], ["unsuspend", "unsuspend", "unsuspends"], ["create", "new", "new"]]
     .filter(([action]) => count(action))
     .map(([action, one, many]) => `${count(action)} ${count(action) === 1 ? one : many}`);
-  return $("span", { className: "title", textContent: `${n} suggested change${n === 1 ? "" : "s"}` },
+  return $("span", { className: "title", textContent: `${n} suggestion${n === 1 ? "" : "s"}` },
     $("span", { className: "counts", textContent: types.join(" · ") }));
 }
 
@@ -420,13 +438,29 @@ function modeButton() {
   const [label, mode] = displayMode === "fullscreen" ? ["Collapse", "inline"] : ["Expand", "fullscreen"];
   if (!availableDisplayModes?.includes(mode)) return null;
   const button = $("button", { className: "mode" });
-  button.innerHTML = `${label} <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${ICONS[label]}"/></svg>`;
+  button.ariaLabel = label;
+  button.innerHTML = `<span>${label}</span> <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${ICONS[label]}"/></svg>`;
   button.addEventListener("click", () => setMode(mode));
   return button;
 }
 
-const reviewCard = () => $("div", { className: "card" },
-  header(modeButton()),
+function reasonsToggle() {
+  if (!state.items.some((item) => item.reason)) return null;
+  const button = $("button", { className: `reasons${state.reasons ? " on" : ""}`, role: "switch" },
+    "Reasons", $("span", { className: "switch" }));
+  button.setAttribute("aria-checked", state.reasons);
+  button.addEventListener("click", () => {
+    // changed in place rather than re-rendered, so that the switch slides
+    state.reasons = !state.reasons;
+    button.classList.toggle("on", state.reasons);
+    button.setAttribute("aria-checked", state.reasons);
+    button.closest(".card").classList.toggle("show-reasons", state.reasons);
+  });
+  return button;
+}
+
+const reviewCard = () => $("div", { className: `card${state.reasons ? " show-reasons" : ""}` },
+  header(reasonsToggle(), modeButton()),
   $("div", { className: "list" }, ...state.items.map(row)),
   $("div", { className: "foot" }, ...sendControls()));
 
@@ -479,7 +513,8 @@ function decide() {
   state.width = width;
   state.launcher = false;
   if (!availableDisplayModes?.includes("fullscreen")) return;
-  if (state.items.length > 5) {
+  // phones have less room, so they get the launcher sooner
+  if (state.items.length > (state.context.platform === "mobile" ? 3 : 5)) {
     state.launcher = true;
     return;
   }
