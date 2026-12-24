@@ -1,5 +1,6 @@
 """MCP server for agents, plus the sync endpoint the Anki add-on uses."""
 
+import argparse
 import functools
 import gzip
 import json
@@ -260,11 +261,17 @@ def create_app():
     return app
 
 
-def main():
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog="rusuban", description="Run the Rusuban MCP server.")
+    parser.add_argument(
+        "-p", "--port", type=int, default=PORT,
+        help="port to listen on (default: RUSUBAN_PORT, or 8787)",
+    )
+    port = parser.parse_args(argv).port
     app = create_app()
     source = "RUSUBAN_TOKEN" if os.environ.get("RUSUBAN_TOKEN", "").strip() else auth.token_path()
-    print(f"Rusuban MCP server: http://{HOST}:{PORT}/mcp\nAPI keys from {source}", flush=True)
-    uvicorn.run(app, host=HOST, port=PORT)
+    print(f"Rusuban MCP server: http://{HOST}:{port}/mcp\nAPI keys from {source}", flush=True)
+    uvicorn.run(app, host=HOST, port=port)
 
 
 if __name__ == "__main__":

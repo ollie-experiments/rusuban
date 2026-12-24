@@ -127,7 +127,7 @@ in memory what was sent or replaced, until the server restarts.
 - Queued changes.
 
 No media. One database per API key, named from a hash of the key, in
-`~/Library/Application Support/Rusuban` (`RUSUBAN_DATA_DIR` to change). `RUSUBAN_PORT` changes the port; also set
+`~/Library/Application Support/Rusuban` (`RUSUBAN_DATA_DIR` to change). `--port` (or `-p`, or `RUSUBAN_PORT`) changes the port; also set
 the server URL in **Tools → Rusuban → Configure**.
 
 ## How syncing works
