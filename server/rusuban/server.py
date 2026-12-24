@@ -12,6 +12,7 @@ import uvicorn
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
+from mcp_types import ToolAnnotations
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.requests import Request
@@ -71,7 +72,9 @@ def tool(function, description):
         except (ValueError, sqlite3.Error) as error:
             raise ToolError(str(error)) from error
 
-    mcp.tool(description=description)(explained)
+    # lets clients group these as read-only, so they can all be allowed at once
+    annotations = ToolAnnotations(read_only_hint=True)
+    mcp.tool(description=description, annotations=annotations)(explained)
 
 
 tool(queries.overview, "Totals and how old the data is.")

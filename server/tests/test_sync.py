@@ -347,7 +347,9 @@ def test_mcp_endpoint(setup):
         assert response.status_code == 200, response.text
         return response.json()["result"]
 
-    names = {tool["name"] for tool in rpc("tools/list", {})["tools"]}
+    tools = rpc("tools/list", {})["tools"]
+    assert all(tool["annotations"]["readOnlyHint"] for tool in tools)
+    names = {tool["name"] for tool in tools}
     assert names == {
         "overview", "list_decks", "list_tags", "search_cards",
         "get_note", "review_summary",
