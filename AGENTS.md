@@ -1,0 +1,1 @@
+- When asked to push, commit on `main` and push to `main`. Do not create a new branch.

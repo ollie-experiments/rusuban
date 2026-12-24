@@ -8,7 +8,7 @@ import urllib.parse
 import urllib.request
 
 from aqt import gui_hooks, mw
-from aqt.qt import QAction, QMenu, qconnect
+from aqt.qt import QAction, qconnect
 from aqt.utils import showInfo, tooltip
 
 from . import export
@@ -105,12 +105,9 @@ def sync_both():
 
 
 def _setup_menu():
-    # macOS only shows top-level menu bar entries that are menus
-    menu = QMenu("Rusuban", mw)
     action = QAction("Sync AnkiWeb and Rusuban", mw)
     qconnect(action.triggered, sync_both)
-    menu.addAction(action)
-    mw.form.menubar.addMenu(menu)
+    mw.form.menuTools.addAction(action)
 
 
 gui_hooks.sync_did_finish.append(after_sync)
