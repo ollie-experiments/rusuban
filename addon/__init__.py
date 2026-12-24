@@ -4,14 +4,12 @@ import gzip
 import io
 import json
 import urllib.error
-import urllib.parse
 import urllib.request
 from datetime import datetime
-from pathlib import Path
 
 from aqt import gui_hooks, mw
 from aqt.addons import AddonsDialog, ConfigEditor
-from aqt.qt import QAction, QEventLoop, QMenu, qconnect
+from aqt.qt import QAction, QEventLoop, QInputDialog, QLineEdit, QMenu, qconnect
 from aqt.utils import showInfo, showWarning, tooltip
 
 from . import export
@@ -19,16 +17,16 @@ from . import export
 # ignore any system proxy: the server is on this machine
 _opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 _manual = False
-# Anki keeps user_files when an add-on is updated
-LAST_SYNCED = Path(__file__).parent / "user_files" / "last_synced.json"
+# keys in mw.pm.profile, which Anki saves separately for each profile
+TOKEN = "rusubanToken"
+LAST_SYNCED = "rusubanLastSynced"
+SET_KEY_HINT = "Tools > Rusuban > Set API key"
 
 
 def _server():
-    """The sync URL for this profile, and the API token."""
-    config = mw.addonManager.getConfig(__name__)
-    base = config["server_url"].rstrip("/")
-    url = f"{base}/sync/{urllib.parse.quote(mw.pm.name, safe='')}"
-    return url, config.get("token", "").strip()
+    """The sync URL, and this profile's API key."""
+    base = mw.addonManager.getConfig(__name__)["server_url"].rstrip("/")
+    return f"{base}/sync", mw.pm.profile.get(TOKEN, "")
 
 
 def _request(url, token, payload=None, timeout=10):
@@ -70,7 +68,7 @@ def _fail(explanation):
 def _describe(error):
     if isinstance(error, urllib.error.HTTPError):
         if error.code == 401:
-            return 'The server rejected the token. Set "token" in Tools > Rusuban > Configure.'
+            return f"The server rejected the API key. Check it in {SET_KEY_HINT}."
         if error.code == 409:
             return "The server's copy changed during this sync. Sync again."
         return f"The server returned error {error.code}. Its log has the details."
@@ -90,24 +88,15 @@ def _summary(result):
     return f"{'Full' if result['full'] else 'Delta'} sync: {changes}"
 
 
-def _last_synced():
-    """When each profile last synced, and what that sync changed."""
-    try:
-        saved = json.loads(LAST_SYNCED.read_text())
-    except (OSError, ValueError):
-        return {}
-    # earlier versions saved only the time
-    return {k: v for k, v in saved.items() if isinstance(v, dict)}
+def _record_sync(result):
+    mw.pm.profile[LAST_SYNCED] = {
+        "at": datetime.now().timestamp(),
+        "summary": _summary(result),
+    }
 
 
-def _record_sync(profile, result):
-    entry = {"at": datetime.now().timestamp(), "summary": _summary(result)}
-    LAST_SYNCED.parent.mkdir(exist_ok=True)
-    LAST_SYNCED.write_text(json.dumps(_last_synced() | {profile: entry}))
-
-
-def last_synced_label(profile):
-    entry = _last_synced().get(profile)
+def last_synced_label():
+    entry = mw.pm.profile.get(LAST_SYNCED)
     if not entry:
         return "Last synced: never"
     when = datetime.fromtimestamp(entry["at"])
@@ -117,8 +106,8 @@ def last_synced_label(profile):
     return f"Last synced {time}"
 
 
-def last_result_label(profile):
-    return _last_synced().get(profile, {}).get("summary", "")
+def last_result_label():
+    return mw.pm.profile.get(LAST_SYNCED, {}).get("summary", "")
 
 
 def _wait_for(task):
@@ -165,6 +154,9 @@ def after_sync():
     manual, _manual = _manual, False
     if mw.col is None:
         return
+    if not _server()[1]:
+        _fail(f"This profile has no API key. Set one in {SET_KEY_HINT}.")
+        return
     try:
         result = _sync()
     except Exception as error:
@@ -174,7 +166,7 @@ def after_sync():
         _report("Rusuban skipped: the AnkiWeb sync didn't finish.", manual)
         return
     # success is only noted in the menu
-    _record_sync(mw.pm.name, result)
+    _record_sync(result)
 
 
 def sync_both():
@@ -184,6 +176,20 @@ def sync_both():
         return
     _manual = True
     mw.on_sync_button_clicked()
+
+
+def set_api_key():
+    old = mw.pm.profile.get(TOKEN, "")
+    key, accepted = QInputDialog.getText(
+        mw, "Rusuban", "API key for this profile:", QLineEdit.EchoMode.Password, old
+    )
+    key = key.strip()
+    if not accepted or key == old:
+        return
+    mw.pm.profile[TOKEN] = key
+    # a different key has its own mirror, which hasn't had this sync
+    mw.pm.profile.pop(LAST_SYNCED, None)
+    mw.pm.save()
 
 
 def configure():
@@ -201,11 +207,13 @@ def _setup_menu():
     qconnect(sync.triggered, sync_both)
     last = QAction("Last synced: never", mw)
     last.setEnabled(False)
+    api_key = QAction("Set API key", mw)
+    qconnect(api_key.triggered, set_api_key)
     config = QAction("Configure", mw)
     # stop macOS moving an item with this name into the application menu
     config.setMenuRole(QAction.MenuRole.NoRole)
     qconnect(config.triggered, configure)
-    for action in (last, sync, config):
+    for action in (last, sync, api_key, config):
         menu.addAction(action)
 
     outcome = QAction("", mw)
@@ -213,8 +221,8 @@ def _setup_menu():
     menu.insertAction(sync, outcome)
 
     def refresh():
-        last.setText(last_synced_label(mw.pm.name))
-        summary = last_result_label(mw.pm.name)
+        last.setText(last_synced_label())
+        summary = last_result_label()
         outcome.setText(summary)
         outcome.setVisible(bool(summary))
 

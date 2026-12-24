@@ -52,8 +52,8 @@ jobs:
             http://127.0.0.1:8787/ping \
             | grep -F '${{ github.sha }}' \
             || { docker logs smoke; exit 1; }
-          curl --fail -H "Authorization: Bearer smoke" http://127.0.0.1:8787/sync/smoke
-          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8787/sync/smoke)" = 401
+          curl --fail -H "Authorization: Bearer smoke" http://127.0.0.1:8787/sync
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8787/sync)" = 401
       - uses: docker/build-push-action@v7
         with:
           context: server

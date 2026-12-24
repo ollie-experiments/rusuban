@@ -25,9 +25,10 @@ To reach the server through a tunnel or reverse proxy, name its hostname in
 `-e RUSUBAN_ALLOWED_HOSTS=rusuban.example.com`. Other hostnames get
 `Invalid host header`. Use `https://` only, or the token travels unencrypted.
 
-On first launch the server generates an API token, prints it and saves it to
-`~/Library/Application Support/Rusuban/token`. Every request except `/ping` must send it as
-`Authorization: Bearer <token>`. To read it again:
+Every request except `/ping` must send an API key as `Authorization: Bearer <key>`. Each
+key has its own data, so give every Anki profile its own key. On first launch the server
+generates one, prints it and saves it to `~/Library/Application Support/Rusuban/token`. To
+read it again:
 
 ```bash
 cat "$HOME/Library/Application Support/Rusuban/token"
@@ -39,8 +40,14 @@ With Docker:
 docker exec <container> cat /data/token
 ```
 
-To choose the token yourself, set `RUSUBAN_TOKEN`. To replace a generated one,
-delete the file and restart the server.
+To add a key for another profile, append a line to that file and restart the server:
+
+```bash
+openssl rand -base64 32 >> "$HOME/Library/Application Support/Rusuban/token"
+```
+
+To choose the keys yourself, set `RUSUBAN_TOKEN` (comma-separated), which replaces the
+file. Replacing a key starts a new, empty mirror, filled by the next sync.
 
 `GET /ping` returns the commit the server is running:
 
@@ -54,14 +61,13 @@ Install the add-on, then restart Anki:
 ln -s "$PWD/addon" "$HOME/Library/Application Support/Anki2/addons21/rusuban"
 ```
 
-In Anki, open **Tools → Add-ons → Rusuban → Config** and paste the token into
-`token`.
+In each Anki profile, open **Tools → Rusuban → Set API key** and paste that profile's key.
 
 Connect an agent, for example Claude Code:
 
 ```bash
 claude mcp add --transport http rusuban http://127.0.0.1:8787/mcp \
-  --header "Authorization: Bearer <token>"
+  --header "Authorization: Bearer <key>"
 ```
 
 Sync from **Tools → Rusuban → Sync AnkiWeb and Rusuban**, or just sync Anki as usual.
@@ -76,8 +82,8 @@ Sync from **Tools → Rusuban → Sync AnkiWeb and Rusuban**, or just sync Anki 
 - Review log: time, rating, interval and type.
 - Deck names, daily limits and desired retention; note type names.
 
-No media. One database per Anki profile, in `~/Library/Application Support/Rusuban`
-(`RUSUBAN_DATA_DIR` to change). `RUSUBAN_PORT` changes the port; also set
+No media. One database per API key, named from a hash of the key, in
+`~/Library/Application Support/Rusuban` (`RUSUBAN_DATA_DIR` to change). `RUSUBAN_PORT` changes the port; also set
 `server_url` in the add-on config.
 
 ## How syncing works

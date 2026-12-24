@@ -21,7 +21,7 @@ ADDON = Path(__file__).parents[2] / "addon"
 
 
 @pytest.fixture
-def addon(monkeypatch, tmp_path):
+def addon(monkeypatch):
     for name in ("aqt", "aqt.addons", "aqt.qt", "aqt.utils"):
         monkeypatch.setitem(sys.modules, name, MagicMock())
     spec = importlib.util.spec_from_file_location(
@@ -30,7 +30,6 @@ def addon(monkeypatch, tmp_path):
     module = importlib.util.module_from_spec(spec)
     monkeypatch.setitem(sys.modules, "rusuban_addon", module)
     spec.loader.exec_module(module)
-    monkeypatch.setattr(module, "LAST_SYNCED", tmp_path / "user_files" / "last.json")
     return module
 
 
@@ -57,7 +56,7 @@ def test_hook_uploads_and_reports(addon, tmp_path, monkeypatch):
     config = {"server_url": f"http://127.0.0.1:{port}"}
     addon.mw = SimpleNamespace(
         col=col,
-        pm=SimpleNamespace(name="My Profile"),
+        pm=SimpleNamespace(profile={}),
         addonManager=SimpleNamespace(
             getConfig=lambda _: config
         ),
@@ -68,28 +67,33 @@ def test_hook_uploads_and_reports(addon, tmp_path, monkeypatch):
     monkeypatch.setattr(addon, "_report", lambda message, manual: messages.append(message))
     monkeypatch.setattr(addon, "_fail", messages.append)
     try:
-        addon.after_sync()  # no token configured yet
-        config["token"] = "test-token"
+        addon.after_sync()  # no key yet
+        addon.mw.pm.profile[addon.TOKEN] = "wrong"
         addon.after_sync()
-        first = addon.last_result_label("My Profile")
+        addon.mw.pm.profile[addon.TOKEN] = "test-token"
+        addon.after_sync()
+        first = addon.last_result_label()
         addon.after_sync()
     finally:
         server.should_exit = True
-    assert "rejected the token" in messages[0]
-    assert len(messages) == 1  # successful syncs show nothing
+    assert "no API key" in messages[0]
+    assert "rejected the API key" in messages[1]
+    assert len(messages) == 2  # successful syncs show nothing
     assert first.startswith("Full sync: ")
-    assert addon.last_result_label("My Profile") == "Delta sync: 0 added, 0 updated, 0 deleted"
+    assert addon.last_result_label() == "Delta sync: 0 added, 0 updated, 0 deleted"
     labels = [c.kwargs["label"] for c in addon.mw.progress.update.call_args_list]
     assert labels == ["Rusuban: full sync", "Rusuban: delta sync"]
-    assert store.profiles() == ["My Profile"]
-    assert addon.last_synced_label("My Profile").startswith("Last synced ")
-    assert addon.last_synced_label("Other") == "Last synced: never"
+    with store.account_for("test-token"):
+        assert store.bookmark() is not None
+    assert addon.last_synced_label().startswith("Last synced ")
+    addon.mw.pm.profile = {}  # another profile
+    assert addon.last_synced_label() == "Last synced: never"
 
 
 def test_hook_explains_a_stopped_server(addon, monkeypatch):
     addon.mw = SimpleNamespace(
         col=object(),
-        pm=SimpleNamespace(name="p"),
+        pm=SimpleNamespace(profile={"rusubanToken": "test-token"}),
         addonManager=SimpleNamespace(getConfig=lambda _: {"server_url": "http://127.0.0.1:1"}),
         taskman=SimpleNamespace(run_in_background=run_now),
         progress=MagicMock(),

@@ -82,17 +82,17 @@ def setup(tmp_path, monkeypatch, sync_endpoint):
         create_app(),
         base_url="http://127.0.0.1:8787",
         headers={"authorization": "Bearer test-token"},
-    ) as client:
+    ) as client, store.account_for("test-token"):
         yield desk, client, lambda: Device(tmp_path / "phone.anki2", sync_endpoint)
 
 
 def push(desk, client):
-    bookmark = client.get("/sync/Test").json()["bookmark"]
+    bookmark = client.get("/sync").json()["bookmark"]
     payload = export.read(desk.col, bookmark)
     if payload is None:
         return None
     response = client.post(
-        "/sync/Test",
+        "/sync",
         content=gzip.compress(json.dumps(payload).encode()),
         headers={"content-type": "application/json", "content-encoding": "gzip"},
     )
@@ -103,7 +103,7 @@ def push(desk, client):
 def assert_mirrors(desk):
     """The mirror must equal what a full export would produce."""
     fresh = export.read(desk.col, None)
-    with store.open_readonly("Test") as db:
+    with store.open_readonly() as db:
         for table in ("cards", "revlog", "decks", "notetypes"):
             mirrored = sorted(tuple(r) for r in db.execute(f"select * from {table}"))
             assert mirrored == sorted(map(tuple, fresh[table])), table
@@ -194,10 +194,10 @@ def test_schema_change_forces_full(setup):
 def test_stale_delta_is_rejected(setup):
     desk, client, _ = setup
     push(desk, client)
-    payload = export.read(desk.col, store.bookmark("Test"))
+    payload = export.read(desk.col, store.bookmark())
     payload["base"]["usn"] -= 1
     with pytest.raises(store.Conflict):
-        store.apply("Test", payload)
+        store.apply(payload)
 
 
 def test_queries(setup):
@@ -230,7 +230,7 @@ def test_cloze_removal():
 
 def test_host_header_is_checked(setup):
     _, client, _ = setup
-    assert client.get("/sync/Test", headers={"host": "evil.example"}).status_code == 400
+    assert client.get("/sync", headers={"host": "evil.example"}).status_code == 400
 
 
 def test_large_upload_is_accepted(setup):
@@ -238,7 +238,7 @@ def test_large_upload_is_accepted(setup):
     desk, client, _ = setup
     payload = export.read(desk.col, None)
     payload["notes"][0][3] = "x" * 20_000_000
-    response = client.post("/sync/Test", json=payload)
+    response = client.post("/sync", json=payload)
     assert response.status_code == 200, response.text
 
 
@@ -260,7 +260,7 @@ def test_mcp_endpoint(setup):
     }
     for name, arguments in [
         ("overview", {}), ("list_decks", {}), ("list_tags", {}),
-        ("search_cards", {"text": "first", "profile": "Test"}),
+        ("search_cards", {"text": "first"}),
         ("review_summary", {"days": 7}), ("sql", {"sql": "select count(*) from cards"}),
     ]:
         result = rpc("tools/call", {"name": name, "arguments": arguments})
@@ -273,17 +273,50 @@ def test_mcp_endpoint(setup):
 def test_token_is_required(setup, header):
     _, client, _ = setup
     headers = {"authorization": header}
-    assert client.get("/sync/Test", headers=headers).status_code == 401
-    assert client.post("/sync/Test", json={}, headers=headers).status_code == 401
+    assert client.get("/sync", headers=headers).status_code == 401
+    assert client.post("/sync", json={}, headers=headers).status_code == 401
     assert client.post("/mcp", json={}, headers=headers).status_code == 401
+
+
+def test_each_key_has_its_own_data(tmp_path, monkeypatch, sync_endpoint):
+    monkeypatch.setenv("RUSUBAN_DATA_DIR", str(tmp_path / "mirror"))
+    monkeypatch.setenv("RUSUBAN_TOKEN", "one,two")
+    accept = "application/json, text/event-stream"
+    with TestClient(create_app(), base_url="http://127.0.0.1:8787") as client:
+        for key, notes in (("one", 1), ("two", 2)):
+            headers = {"authorization": f"Bearer {key}", "accept": accept}
+            assert client.get("/sync", headers=headers).json() == {"bookmark": None}
+            col = Device(tmp_path / f"{key}.anki2", sync_endpoint).col
+            col.db.execute("update col set ls = scm")  # as if already synced
+            for number in range(notes):
+                note = col.new_note(col.models.by_name("Basic"))
+                note.fields[0] = f"{key} {number}"
+                col.add_note(note, 1)
+            col.db.execute("update notes set usn = 0")
+            col.db.execute("update cards set usn = 0")
+            payload = export.read(col, None)
+            assert client.post("/sync", json=payload, headers=headers).status_code == 200
+        for key, notes in (("one", 1), ("two", 2)):
+            headers = {"authorization": f"Bearer {key}", "accept": accept}
+            body = {
+                "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                "params": {"name": "sql", "arguments": {"sql": "select front from notes"}},
+            }
+            result = client.post("/mcp", json=body, headers=headers).json()["result"]
+            text = json.dumps(result)
+            assert text.count(f"{key} 0") and ("two 1" in text) == (notes == 2)
+            assert ("one 0" in text) == (key == "one")
+    assert len(list((tmp_path / "mirror").glob("*.db"))) == 2
 
 
 def test_token_is_generated_once(tmp_path, monkeypatch):
     monkeypatch.setenv("RUSUBAN_DATA_DIR", str(tmp_path / "mirror"))
     monkeypatch.delenv("RUSUBAN_TOKEN", raising=False)
-    token = auth.load_token()
+    [token] = auth.load_tokens()
     assert len(token) >= 32
-    assert auth.load_token() == token
+    assert auth.load_tokens() == [token]
     assert auth.token_path().stat().st_mode & 0o777 == 0o600
-    monkeypatch.setenv("RUSUBAN_TOKEN", "chosen")
-    assert auth.load_token() == "chosen"
+    auth.token_path().write_text(f"{token}\n\nsecond\n")
+    assert auth.load_tokens() == [token, "second"]
+    monkeypatch.setenv("RUSUBAN_TOKEN", "chosen, other")
+    assert auth.load_tokens() == ["chosen", "other"]

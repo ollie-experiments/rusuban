@@ -70,7 +70,7 @@ def tool(function, description, name=None):
     mcp.tool(name=name, description=description)(explained)
 
 
-tool(queries.overview, "Totals, synced profiles and how old the data is.")
+tool(queries.overview, "Totals and how old the data is.")
 tool(queries.list_decks, "Every deck with its daily limits and card counts (excluding subdecks).")
 tool(queries.list_tags, "Tags with card and suspended counts, optionally filtered by prefix.")
 tool(
@@ -88,13 +88,13 @@ async def ping(request: Request):
     return JSONResponse({"commit": COMMIT})
 
 
-@mcp.custom_route("/sync/{profile}", methods=["GET"])
+@mcp.custom_route("/sync", methods=["GET"])
 async def get_bookmark(request: Request):
-    found = await run_in_threadpool(store.bookmark, request.path_params["profile"])
+    found = await run_in_threadpool(store.bookmark)
     return JSONResponse({"bookmark": found})
 
 
-@mcp.custom_route("/sync/{profile}", methods=["POST"])
+@mcp.custom_route("/sync", methods=["POST"])
 async def post_changes(request: Request):
     # requiring JSON means web pages can't post here without a CORS preflight
     if request.headers.get("content-type") != "application/json":
@@ -103,7 +103,7 @@ async def post_changes(request: Request):
 
     def work():
         data = gzip.decompress(body) if request.headers.get("content-encoding") == "gzip" else body
-        return store.apply(request.path_params["profile"], json.loads(data))
+        return store.apply(json.loads(data))
 
     try:
         return JSONResponse(await run_in_threadpool(work))
@@ -124,7 +124,7 @@ def create_app():
         # the SDK's own check only knows localhost; TrustedHostMiddleware covers it
         transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
     )
-    app.add_middleware(auth.RequireToken, token=auth.load_token())
+    app.add_middleware(auth.RequireToken, tokens=auth.load_tokens())
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=allowed_hosts())
     return app
 
@@ -132,7 +132,7 @@ def create_app():
 def main():
     app = create_app()
     source = "RUSUBAN_TOKEN" if os.environ.get("RUSUBAN_TOKEN", "").strip() else auth.token_path()
-    print(f"Rusuban MCP server: http://{HOST}:{PORT}/mcp\nAPI token from {source}", flush=True)
+    print(f"Rusuban MCP server: http://{HOST}:{PORT}/mcp\nAPI keys from {source}", flush=True)
     uvicorn.run(app, host=HOST, port=PORT)
 
 

@@ -37,8 +37,8 @@ def _deck_filter(deck):
     )
 
 
-def overview(profile=None):
-    with closing(store.open_readonly(profile)) as db:
+def overview():
+    with closing(store.open_readonly()) as db:
         meta = dict(db.execute("select key, value from meta"))
         totals = db.execute(
             "select count(*) as cards, coalesce(sum(suspended), 0) as suspended,"
@@ -47,15 +47,14 @@ def overview(profile=None):
             " as due_now from cards"
         ).fetchone()
         return {
-            "profiles": store.profiles(),
             "minutes_since_sync": round((time.time() - float(meta["synced_at"])) / 60),
             "notes": db.execute("select count(*) from notes").fetchone()[0],
             **dict(totals),
         }
 
 
-def list_decks(profile=None):
-    with closing(store.open_readonly(profile)) as db:
+def list_decks():
+    with closing(store.open_readonly()) as db:
         return _rows(
             db,
             "select d.name, d.new_per_day, d.reviews_per_day, d.desired_retention,"
@@ -66,8 +65,8 @@ def list_decks(profile=None):
         )
 
 
-def list_tags(prefix="", limit=100, profile=None):
-    with closing(store.open_readonly(profile)) as db:
+def list_tags(prefix="", limit=100):
+    with closing(store.open_readonly()) as db:
         counts = {}
         for row in db.execute(
             "select n.tags, count(*) as cards, sum(c.suspended) as suspended"
@@ -83,7 +82,7 @@ def list_tags(prefix="", limit=100, profile=None):
 
 def search_cards(
     text=None, deck=None, tag=None, state=None, suspended=None,
-    order="new_position", limit=30, profile=None,
+    order="new_position", limit=30,
 ):
     where, args = [], []
     if text:
@@ -106,12 +105,12 @@ def search_cards(
         args.append(int(suspended))
     sql = CARD_SELECT + (" where " + " and ".join(where) if where else "")
     sql += f" order by {ORDERS[order]}, c.id limit ?"
-    with closing(store.open_readonly(profile)) as db:
+    with closing(store.open_readonly()) as db:
         return _rows(db, sql, [*args, max(1, min(limit, 200))])
 
 
-def get_note(note_id, profile=None):
-    with closing(store.open_readonly(profile)) as db:
+def get_note(note_id):
+    with closing(store.open_readonly()) as db:
         note = db.execute(
             "select n.*, t.name as notetype from notes n"
             " left join notetypes t on t.id = n.notetype_id where n.id = ?",
@@ -132,9 +131,9 @@ def get_note(note_id, profile=None):
         return dict(note) | {"cards": cards}
 
 
-def review_summary(days=30, deck=None, profile=None):
+def review_summary(days=30, deck=None):
     """Per-day review counts. Days roll over at the Anki rollover hour."""
-    with closing(store.open_readonly(profile)) as db:
+    with closing(store.open_readonly()) as db:
         rollover = int(
             db.execute("select value from meta where key = 'rollover'").fetchone()[0]
         )
@@ -159,8 +158,8 @@ def review_summary(days=30, deck=None, profile=None):
         )
 
 
-def run_sql(sql, limit=200, profile=None):
-    with closing(store.open_readonly(profile)) as db:
+def run_sql(sql, limit=200):
+    with closing(store.open_readonly()) as db:
         # the connection is read-only; also block reaching other files
         db.set_authorizer(
             lambda action, *_: sqlite3.SQLITE_DENY

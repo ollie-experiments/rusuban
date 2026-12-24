@@ -1,12 +1,13 @@
-"""One SQLite database per Anki profile."""
+"""One SQLite database per API key."""
 
+import hashlib
 import html
 import os
 import re
 import sqlite3
 import time
-import urllib.parse
-from contextlib import closing
+from contextlib import closing, contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 
 SCHEMA = """
@@ -41,48 +42,44 @@ def data_dir():
     return Path(os.environ.get("RUSUBAN_DATA_DIR", default))
 
 
-def path_for(profile):
-    return data_dir() / (urllib.parse.quote(profile, safe=" ") + ".db")
+# whose data the current request is for
+_account = ContextVar("account")
 
 
-def profiles():
-    """Synced profiles, most recently synced first."""
-    paths = sorted(data_dir().glob("*.db"), key=lambda p: -_synced_at(p))
-    return [urllib.parse.unquote(p.stem) for p in paths]
+@contextmanager
+def account_for(token):
+    """Read and write the data belonging to this API key."""
+    reset = _account.set(hashlib.sha256(token.encode()).hexdigest()[:32])
+    try:
+        yield
+    finally:
+        _account.reset(reset)
 
 
-def _synced_at(path):
-    with closing(sqlite3.connect(path)) as db:
-        row = db.execute("select value from meta where key = 'synced_at'").fetchone()
-    return float(row[0]) if row else 0
+def path():
+    return data_dir() / f"{_account.get()}.db"
 
 
-def open_readonly(profile=None):
-    if profile is None:
-        available = profiles()
-        if not available:
-            raise ValueError("Nothing has been synced yet.")
-        profile = available[0]
-    path = path_for(profile)
-    if not path.exists():
-        raise ValueError(f"No data for profile {profile!r}. Synced: {profiles()}")
-    db = sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)
+def open_readonly():
+    if not path().exists():
+        raise ValueError("Nothing has been synced with this API key yet.")
+    db = sqlite3.connect(path().as_uri() + "?mode=ro", uri=True)
     db.row_factory = sqlite3.Row
     return db
 
 
-def _open(profile):
+def _open():
     data_dir().mkdir(parents=True, exist_ok=True)
-    db = sqlite3.connect(path_for(profile), timeout=30)
+    db = sqlite3.connect(path(), timeout=30)
     db.execute("pragma journal_mode = wal")
     db.executescript(SCHEMA)
     return db
 
 
-def bookmark(profile):
-    if not path_for(profile).exists():
+def bookmark():
+    if not path().exists():
         return None
-    with closing(_open(profile)) as db:
+    with closing(_open()) as db:
         return _bookmark(db)
 
 
@@ -112,9 +109,9 @@ def without_cloze(text):
     return text
 
 
-def apply(profile, payload):
+def apply(payload):
     """Apply a full or delta payload in one transaction and return counts."""
-    with closing(_open(profile)) as db, db:
+    with closing(_open()) as db, db:
         db.execute("begin immediate")
         full = payload["full"]
         if not full and _bookmark(db) != payload["base"]:
