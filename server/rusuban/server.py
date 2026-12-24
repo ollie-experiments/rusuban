@@ -33,7 +33,7 @@ then. Reads list queued changes under `pending`; check them before proposing mor
 discard one rather than proposing it again.
 Cloze notes keep {{c1::...}} markup in `front`. Notes such as image occlusion have no text.
 Card state is new, learning, review or relearning; suspension is separate from state.
-A note is suspended only if all of its cards are; unsuspending it unsuspends them all.
+A note is suspended only if all of its cards are; suspending or unsuspending it applies to them all.
 Review ratings: 1 again, 2 hard, 3 good, 4 easy."""
 
 SEARCH_HELP = """Find notes by text, deck (with subdecks), state or
@@ -72,7 +72,9 @@ CLOZE_HELP = (
 )
 
 SUGGEST_HELP = (
-    "Show the user suggested edits, unsuspensions and new notes, to tick the ones they want."
+    "Show the user suggested edits, suspensions, unsuspensions and new notes, to tick the ones"
+    " they want. To edit a note and also suspend or unsuspend it, send both items with its"
+    " note_id: they show as one card, ticked together."
     " IMPORTANT: session_id is required. On your first call in a chat, set session_id to exactly"
     " \"new_session\". The result returns a real session_id: pass that on every later call in"
     " the same chat, never \"new_session\" again, so that each new set marks the earlier unsent"
@@ -191,6 +193,7 @@ tool(
     read_only=False,
 )
 tool(changes.unsuspend_note, "Propose unsuspending a suspended note, which unsuspends all of its cards.", read_only=False)
+tool(changes.suspend_note, "Propose suspending a note, which suspends all of its cards.", read_only=False)
 tool(
     changes.create_note,
     "Propose a new note in an existing deck, using an existing note type. front and extra are"
@@ -200,8 +203,8 @@ tool(
 )
 tool(
     changes.batch_note,
-    "Propose up to 100 edits, unsuspensions and new notes at once, each with an action of"
-    " edit, unsuspend or create and the same arguments as that tool. All or nothing."
+    "Propose up to 100 edits, suspensions, unsuspensions and new notes at once, each with an"
+    " action of edit, suspend, unsuspend or create and the same arguments as that tool. All or nothing."
     + CLOZE_HELP,
     read_only=False,
 )

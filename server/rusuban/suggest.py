@@ -14,7 +14,7 @@ from . import changes as queue, store
 
 MAX_REMEMBERED = 100
 NEW_SESSION = "new_session"
-NOUNS = {"edit": "edit", "unsuspend": "unsuspend", "create": "new note"}
+NOUNS = {"edit": "edit", "unsuspend": "unsuspend", "suspend": "suspend", "create": "new note"}
 
 
 class _Reason:
@@ -29,11 +29,15 @@ class Unsuspend(_Reason, queue.Unsuspend):
     pass
 
 
+class Suspend(_Reason, queue.Suspend):
+    pass
+
+
 class Create(_Reason, queue.Create):
     pass
 
 
-Item = queue.Annotated[Edit | Unsuspend | Create, queue.Field(discriminator="action")]
+Item = queue.Annotated[Edit | Unsuspend | Suspend | Create, queue.Field(discriminator="action")]
 
 
 class _Undo(Exception):
@@ -157,14 +161,27 @@ def _describe(proposed):
     try:
         # rolled back at the end, so nothing is queued
         with store.writing() as db:
+            seen = set()
             for number, change in enumerate(proposed):
                 try:
+                    if change.action != "create":
+                        _check_combination(seen, change)
                     items.append({"id": number} | _item(db, change))
                 except ValueError as error:
                     raise ValueError(f"Change {number + 1}: {error}") from error
             raise _Undo
     except _Undo:
         return items
+
+
+def _check_combination(seen, change):
+    """The view shows a note's changes as one card, so they have to make sense together."""
+    note_id, action = change.note_id, change.action
+    if (note_id, action) in seen:
+        raise ValueError(f"Note {note_id} already has this action; send one item for it")
+    if (note_id, queue.SUSPENSION.get(action)) in seen:
+        raise ValueError(f"Note {note_id} can't be both suspended and unsuspended")
+    seen.add((note_id, action))
 
 
 def _item(db, change):
@@ -176,6 +193,8 @@ def _item(db, change):
         return item | queue._new_note(db, **values)
     if change.action == "unsuspend":
         queue._unsuspend(db, change.note_id)
+    elif change.action == "suspend":
+        queue._suspend(db, change.note_id)
     else:
         queue._edit(db, values.pop("note_id"), values)
     note = queue._note(db, change.note_id)
@@ -184,7 +203,7 @@ def _item(db, change):
         (change.note_id,),
     ).fetchone()
     item["deck"] = deck[0] if deck else ""
-    if change.action == "unsuspend":
+    if change.action in queue.SUSPENSION:
         return item | {"front": note["front_html"] or "", "extra": note["extra_html"] or ""}
     old = {}
     for key in queue.COLUMNS:

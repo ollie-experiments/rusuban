@@ -16,6 +16,8 @@ MAX_BATCH = 100
 MAX_LISTED = 100
 # fields of an edit, and the column each one is compared against
 COLUMNS = {"front": "front_html", "extra": "extra_html"}
+# changes that only suspend or unsuspend a note, each with its opposite
+SUSPENSION = {"suspend": "unsuspend", "unsuspend": "suspend"}
 
 
 class _Item(BaseModel):
@@ -34,6 +36,11 @@ class Unsuspend(_Item):
     note_id: int
 
 
+class Suspend(_Item):
+    action: Literal["suspend"]
+    note_id: int
+
+
 class Create(_Item):
     action: Literal["create"]
     notetype: str
@@ -42,7 +49,7 @@ class Create(_Item):
     extra: str = ""
 
 
-Item = Annotated[Edit | Unsuspend | Create, Field(discriminator="action")]
+Item = Annotated[Edit | Unsuspend | Suspend | Create, Field(discriminator="action")]
 
 
 def edit_note(
@@ -57,6 +64,11 @@ def edit_note(
 def unsuspend_note(note_id: int):
     with store.writing() as db:
         return _unsuspend(db, note_id)
+
+
+def suspend_note(note_id: int):
+    with store.writing() as db:
+        return _suspend(db, note_id)
 
 
 def create_note(notetype: str, deck: str, front: str, extra: str = ""):
@@ -76,6 +88,8 @@ def batch_note(changes: list[Item]):
                     results.append(_edit(db, values.pop("note_id"), values))
                 elif item.action == "unsuspend":
                     results.append(_unsuspend(db, **values))
+                elif item.action == "suspend":
+                    results.append(_suspend(db, **values))
                 else:
                     results.append(_create(db, **values))
             except ValueError as error:
@@ -104,8 +118,8 @@ def update_pending_change(
         change = _get(db, change_id)
         if change is None:
             raise ValueError(f"No pending change with id {change_id}")
-        if change["kind"] == "unsuspend":
-            raise ValueError("An unsuspend has nothing to update; discard it instead")
+        if change["kind"] in SUSPENSION:
+            raise ValueError(f"A queued {change['kind']} has nothing to update; discard it instead")
         if change["kind"] == "edit":
             if "deck" in sent:
                 raise ValueError("deck can only be changed on a pending new note")
@@ -155,7 +169,7 @@ def resolve(applied, rejected):
 def _rebase(db, change, done):
     """Keep what was revised after `done` was applied, as an edit on top of it."""
     applied, data = done["data"], change["data"]
-    if change["kind"] == "unsuspend":
+    if change["kind"] in SUSPENSION:
         return
     note_id = change["note_id"] if change["kind"] == "edit" else done["note_id"]
     # a new note's deck and note type can no longer change
@@ -198,12 +212,29 @@ def _edit(db, note_id, sent):
 
 
 def _unsuspend(db, note_id):
-    _note(db, note_id)
-    # a note is suspended only if all of its cards are
-    query = "select min(suspended) from cards where note_id = ?"
-    if not db.execute(query, (note_id,)).fetchone()[0]:
+    if not _suspended(db, note_id):
         raise ValueError(f"Note {note_id} isn't suspended")
-    return _find(db, "unsuspend", note_id) or _add(db, "unsuspend", note_id, {}, {})
+    return _set_suspension(db, "unsuspend", note_id)
+
+
+def _suspend(db, note_id):
+    if _suspended(db, note_id):
+        raise ValueError(f"Note {note_id} is already suspended")
+    return _set_suspension(db, "suspend", note_id)
+
+
+def _suspended(db, note_id):
+    """A note is suspended only if all of its cards are."""
+    _note(db, note_id)
+    query = "select min(suspended) from cards where note_id = ?"
+    return bool(db.execute(query, (note_id,)).fetchone()[0])
+
+
+def _set_suspension(db, kind, note_id):
+    # a queued opposite has been overtaken by a sync, and would undo this one
+    opposite = SUSPENSION[kind]
+    db.execute("delete from changes where kind = ? and note_id = ?", (opposite, note_id))
+    return _find(db, kind, note_id) or _add(db, kind, note_id, {}, {})
 
 
 def _create(db, notetype, deck, front, extra):

@@ -111,8 +111,8 @@ to narrow them.
 
 ## Proposing changes
 
-Agents can edit a note's text, unsuspend it, or create one (`edit_note`,
-`unsuspend_note`, `create_note`, or several at once with `batch_note`). These are only
+Agents can edit a note's text, suspend or unsuspend it, or create one (`edit_note`,
+`suspend_note`, `unsuspend_note`, `create_note`, or several at once with `batch_note`). These are only
 queued: your AnkiWeb collection stays the source of truth, and the server's copy changes
 only by syncing. `get_notes` and `search_notes` show what is queued alongside the current
 note, and agents can revise it (`update_pending_change`) or withdraw it
@@ -129,9 +129,10 @@ The add-on can't apply the queue yet. It is served at:
 
 ### Suggestions (UI demo)
 
-`suggest_changes` shows edits, unsuspensions and new notes in an
+`suggest_changes` shows edits, suspensions, unsuspensions and new notes in an
 [MCP App](https://github.com/modelcontextprotocol/ext-apps), for hosts that support them
-(others get a text summary). It takes the same items as `batch_note`, each with an optional
+(others get a text summary). A note's edit and
+suspension or unsuspension show as one card, ticked together. It takes the same items as `batch_note`, each with an optional
 `reason` (shown on hover; touch screens have a **Reasons** toggle), plus a required
 `session_id`: `new_session` on the first call in a chat, then the ID that call returns. A new set marks the session's
 earlier unsent sets as out of date. Tick the changes you want

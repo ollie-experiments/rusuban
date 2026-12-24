@@ -122,3 +122,15 @@ def test_view_is_served_and_app_tools_are_hidden(synced):
         {"action": "create", "notetype": "Basic", "deck": "Default", "front": "x"},
     ], "session_id": "new_session"}})
     assert result["structuredContent"]["items"][0]["front"] == "x", result
+
+
+def test_suspension_can_accompany_an_edit(synced):
+    desk, _ = synced
+    nid = note_id(desk)
+    edit = suggest.Edit(action="edit", note_id=nid, front="x")
+    suspend = suggest.Suspend(action="suspend", note_id=nid)
+    result = suggest.suggest_changes([edit, suspend], "new_session").structured_content
+    assert [(i["action"], i["note_id"]) for i in result["items"]] == [("edit", nid), ("suspend", nid)]
+    with pytest.raises(ValueError, match="Change 2: .*already has this action"):
+        suggest.suggest_changes([edit, edit], "new_session")
+    assert changes.list_pending_changes()["total"] == 0

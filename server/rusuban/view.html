@@ -14,6 +14,7 @@
   --accent: #b4237a;
   --edit: light-dark(#1d5a96, #8cc0f0);
   --unsuspend: light-dark(#8a5200, #e8b566);
+  --suspend: light-dark(#6b4796, #c6a8ee);
   --create: light-dark(#1d6b3c, #7fd0a0);
   --old: light-dark(#8f2d22, #f0a297);
   --new: light-dark(#1d5b34, #93d6ae);
@@ -42,12 +43,14 @@ button:disabled { background: var(--off); color: var(--off-ink); cursor: default
 .row { display: flex; gap: 12px; align-items: flex-start; padding: 14px 16px; border-top: 1px solid var(--line); cursor: pointer; }
 .row input { width: 20px; height: 20px; margin: 0; flex: none; accent-color: var(--accent); }
 .body { display: flex; flex-direction: column; gap: 6px; min-width: 0; flex: 1; }
-.meta { display: flex; align-items: center; column-gap: 10px; font-size: 13px; line-height: 20px; color: var(--muted); }
+.meta { display: flex; align-items: flex-start; column-gap: 10px; font-size: 13px; line-height: 20px; color: var(--muted); }
+.kinds { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
 .deck { flex: 1; margin-left: 20px; min-width: 0; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .kind { font-size: 15px; line-height: 20px; padding: 1px 8px; background: color-mix(in srgb, currentColor 13%, transparent); border-radius: 6px; }
-.edit b.kind { color: var(--edit); }
-.unsuspend b.kind { color: var(--unsuspend); }
-.create b.kind { color: var(--create); }
+.kind.edit { color: var(--edit); }
+.kind.unsuspend { color: var(--unsuspend); }
+.kind.suspend { color: var(--suspend); }
+.kind.create { color: var(--create); }
 .field { font-size: 13px; line-height: 18px; color: var(--muted); }
 .old { color: var(--old); }
 .html[data-prefix] { position: relative; padding-left: 26px; }
@@ -68,6 +71,7 @@ button:disabled { background: var(--off); color: var(--off-ink); cursor: default
   .row .why svg { color: inherit; }
 }
 /* touch screens can't hover, so a header toggle lists every reason under its card */
+.why > span { white-space: pre-line; }
 .why svg { flex: none; color: var(--muted); }
 .reasons { display: none; align-items: center; gap: 6px; height: 32px; padding: 0 6px; background: transparent; color: var(--muted); }
 .switch { position: relative; width: 36px; height: 22px; border-radius: 11px; background: var(--off); transition: background .2s; }
@@ -321,7 +325,7 @@ function field(html, className = "") {
 
 // ---------- rendering ----------
 
-const LABELS = { edit: "Edit", unsuspend: "Unsuspend", create: "New" };
+const LABELS = { edit: "Edit", unsuspend: "Unsuspend", suspend: "Suspend", create: "New" };
 const PREFIXES = { front: "Q:", extra: "A:" };
 const CLOZE = /\{\{c\d+(,\d+)*::/;
 
@@ -371,24 +375,41 @@ function reasonBox(reason) {
   return box;
 }
 
-function row(item) {
+/** One card per note: an edit and a suspension or unsuspension of it are shown and ticked together. */
+function cards(items) {
+  const byNote = new Map();
+  for (const item of items) {
+    const key = item.note_id ?? `new ${item.id}`;
+    if (!byNote.has(key)) byNote.set(key, []);
+    byNote.get(key).push(item);
+  }
+  // the edit goes first: its pill is on top, and its text is the one shown
+  return [...byNote.values()].map((card) => card.sort((a, b) => (b.action === "edit") - (a.action === "edit")));
+}
+
+const tickedCards = () => cards(state.items).filter(([item]) => state.ticked.has(item.id)).length;
+
+function row(card) {
+  const [item] = card;
   const box = $("input", { type: "checkbox", checked: state.ticked.has(item.id), disabled: state.status === "sending" });
   box.addEventListener("change", () => {
-    state.ticked[box.checked ? "add" : "delete"](item.id);
+    for (const { id } of card) state.ticked[box.checked ? "add" : "delete"](id);
     state.failed = false;
     // only the footer depends on the ticks; rebuilding the rows would lose the popup's position
     app.querySelector(".foot").replaceChildren(...sendControls());
   });
-  const why = item.reason ? reasonBox(item.reason) : null;
-  const label = $("label", { className: `row ${item.action}` }, box,
+  const reason = card.map((each) => each.reason).filter(Boolean).join("\n");
+  const why = reason ? reasonBox(reason) : null;
+  const label = $("label", { className: "row" }, box,
     $("div", { className: "body" },
       $("div", { className: "meta" },
-        $("b", { className: "kind", textContent: LABELS[item.action] }),
+        $("span", { className: "kinds" },
+          ...card.map(({ action }) => $("b", { className: `kind ${action}`, textContent: LABELS[action] }))),
         $("span", { className: "deck", textContent: item.deck.split("::").join(" > ") })),
       ...values(item, false).filter(Boolean),
       why));
   if (why) followCursor(label, why);
-  label.dataset.item = item.id;
+  label.dataset.item = card.map(({ id }) => id).join(" ");
   return label;
 }
 
@@ -399,7 +420,7 @@ const setMode = (mode) => request("ui/request-display-mode", { mode })
 function sendControls() {
   const sending = state.status === "sending";
   const button = $("button", {
-    textContent: sending ? "Sending…" : state.failed ? "Try again" : `Send ${state.ticked.size} to desktop Anki`,
+    textContent: sending ? "Sending…" : state.failed ? "Try again" : `Send ${tickedCards()} to desktop Anki`,
     disabled: sending || !state.ticked.size,
   });
   button.addEventListener("click", send);
@@ -416,9 +437,10 @@ function title() {
   if (!state.items || !open || state.context.displayMode === "fullscreen") {
     return $("span", { className: "title", textContent: "Suggestions" });
   }
-  const n = state.items.length;
+  const n = cards(state.items).length;
   const count = (action) => state.items.filter((item) => item.action === action).length;
-  const types = [["edit", "edit", "edits"], ["unsuspend", "unsuspend", "unsuspends"], ["create", "new", "new"]]
+  const types = [["edit", "edit", "edits"], ["unsuspend", "unsuspend", "unsuspends"],
+    ["suspend", "suspend", "suspends"], ["create", "new", "new"]]
     .filter(([action]) => count(action))
     .map(([action, one, many]) => `${count(action)} ${count(action) === 1 ? one : many}`);
   return $("span", { className: "title", textContent: `${n} suggestion${n === 1 ? "" : "s"}` },
@@ -461,16 +483,17 @@ function reasonsToggle() {
 
 const reviewCard = () => $("div", { className: `card${state.reasons ? " show-reasons" : ""}` },
   header(reasonsToggle(), modeButton()),
-  $("div", { className: "list" }, ...state.items.map(row)),
+  $("div", { className: "list" }, ...cards(state.items).map(row)),
   $("div", { className: "foot" }, ...sendControls()));
 
 function sentCard() {
   const items = state.items.filter((item) => state.sentIds.includes(item.id));
   return $("div", { className: "card sent" },
     header(state.context.displayMode === "fullscreen" ? modeButton() : null),
-    $("div", { className: "list" }, ...items.map((item) => $("div", { className: "item" },
-      $("b", { textContent: item.action === "unsuspend" ? "Unsusp." : LABELS[item.action] }),
-      $("div", {}, ...values(item, true).filter(Boolean))))),
+    $("div", { className: "list" }, ...cards(items).map((card) => $("div", { className: "item" },
+      $("span", { className: "kinds" },
+        ...card.map(({ action }) => $("b", { textContent: action === "unsuspend" ? "Unsusp." : LABELS[action] }))),
+      $("div", {}, ...values(card[0], true).filter(Boolean))))),
     $("div", { className: "done", textContent: "✓ Sent to desktop Anki." }));
 }
 
@@ -514,7 +537,7 @@ function decide() {
   state.launcher = false;
   if (!availableDisplayModes?.includes("fullscreen")) return;
   // phones have less room, so they get the launcher sooner
-  if (state.items.length > (state.context.platform === "mobile" ? 3 : 5)) {
+  if (cards(state.items).length > (state.context.platform === "mobile" ? 3 : 5)) {
     state.launcher = true;
     return;
   }

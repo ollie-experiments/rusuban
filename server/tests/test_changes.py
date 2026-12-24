@@ -158,3 +158,26 @@ def test_old_database_is_resynced(synced):
         changes.edit_note(note_id(desk), front="x")
     assert push(desk, client)["full"]
     assert changes.edit_note(note_id(desk), front="x")["revision"] == 1
+
+
+def test_suspend(synced):
+    desk, client = synced
+    nid = note_id(desk)
+    change = changes.suspend_note(nid)
+    assert (change["kind"], changes.suspend_note(nid)["id"]) == ("suspend", change["id"])
+    with pytest.raises(ValueError, match="discard"):
+        changes.update_pending_change(change["id"], front="x")
+    assert resolve(client, applied=[echo(change)]) == {"remaining": 0}
+
+
+def test_opposite_suspension_replaces_a_stale_one(synced):
+    desk, client = synced
+    nid = note_id(desk)
+    changes.suspend_note(nid)
+    desk.col.sched.suspend_cards(desk.col.get_note(nid).card_ids())
+    desk.sync()
+    push(desk, client)
+    with pytest.raises(ValueError, match="already suspended"):
+        changes.suspend_note(nid)
+    changes.unsuspend_note(nid)
+    assert [c["kind"] for c in queued(client)] == ["unsuspend"]

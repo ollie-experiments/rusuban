@@ -427,7 +427,7 @@ def test_mcp_endpoint(setup):
         "suggest_changes", "get_suggestion_status",
     }
     assert {tool["name"] for tool in tools} - read_only == {
-        "edit_note", "unsuspend_note", "create_note", "batch_note",
+        "edit_note", "unsuspend_note", "suspend_note", "create_note", "batch_note",
         "update_pending_change", "discard_pending_change", "send_suggestions",
         "reject_suggestions",
     }
