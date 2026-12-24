@@ -198,6 +198,6 @@ def _item(db, change):
 
 
 def _line(item):
-    what = item.get("front") or item.get("extra") or " ".join(item.get("tags", []))
+    what = item.get("front") or item.get("extra")
     where = f" (note {item['note_id']})" if "note_id" in item else ""
     return f"- {NOUNS[item['action']]}{where}: {store.plain(what)[:80]}"

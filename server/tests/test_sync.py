@@ -2,6 +2,7 @@
 
 import gzip
 import json
+import re
 import os
 import socket
 import subprocess
@@ -109,7 +110,7 @@ def assert_mirrors(desk):
             assert mirrored == sorted(map(tuple, fresh[table])), table
         notes = sorted(tuple(r) for r in db.execute("select * from notes"))
     assert notes == sorted(
-        (i, m, t, store.plain(f), store.plain(e), f, e) for i, m, t, f, e in fresh["notes"]
+        (i, m, store.plain(f), store.plain(e), f, e) for i, m, f, e in fresh["notes"]
     )
 
 
@@ -205,52 +206,92 @@ def test_queries(setup):
     desk.review(1)
     desk.sync()
     push(desk, client)
-    [card] = queries.search_notes(text="furosemide", deck="Med", include_details=True)["notes"]
+    [card] = queries.find_notes(text="furosemide", deck="Med", include_details=True)["notes"]
     assert card["front"] == "{{c1::furosemide::drug}} is a loop diuretic"
     assert card["extra"] == "extra"
-    assert queries.get_note(card["note_id"])["notetype"] == "Cloze"
+    assert 'type="Cloze"' in queries.get_notes([card["note_id"]])
     assert queries.overview()["notes"] == 2
     [day] = queries.review_summary()
     assert (day["reviews"], day["new_cards"], day["again"]) == (1, 1, 1)
 
 
+def test_search_is_written_compactly(setup):
+    desk, client, _ = setup
+    note = desk.add("{{c1::renin}}<br>{{c2::angiotensin}}", "background", "Med::Renal", "Cloze")
+    desk.add("Renin source", "kidney", "Med")
+    desk.sync()
+    push(desk, client)
+    assert queries.search_notes("renin").splitlines()[:6] == [
+        "2 notes (2 active, 0 suspended)",
+        "",
+        "## Med::Renal",
+        str(note.id),
+        "  {{c1::renin}}",
+        "  {{c2::angiotensin}}",
+    ]
+    assert "  c1 state=new\n  c2 state=new\n\n## Med\n" in queries.search_notes("renin")
+    assert "  extra: kidney" in queries.search_notes("renin")
+    desk.col.sched.suspend_cards(desk.col.card_ids_of_note(note.id))
+    desk.sync()
+    push(desk, client)
+    written = queries.search_notes("angiotensin")
+    assert written.endswith(f"{note.id} [suspended]\n  {{{{c1::renin}}}}\n  {{{{c2::angiotensin}}}}")
+
+
+def test_search_shows_review_history(setup):
+    desk, client, _ = setup
+    desk.review(1)
+    desk.sync()
+    push(desk, client)
+    assert re.search(r"c1 state=\w+ again=1/1( stab=[\d.]+)?$", queries.search_notes(), re.M)
+
+
+def test_get_notes(setup):
+    desk, client, _ = setup
+    desk.review(1)
+    desk.sync()
+    push(desk, client)
+    first, second = sorted(desk.col.find_notes(""))
+    written = queries.get_notes([first, 7, second, first])
+    assert written.startswith(f'3 requested: 2 found, 1 not found\nnot found: 7\n\n<note id="{first}"')
+    assert written.count("</note>") == 2 and 'status="unsuspended"' in written
+    assert re.search(r"^c1 state=\w+ again=1/1 .*recent=1$", written, re.M)
+    assert '"rating":1' not in written
+    assert '"rating":1' in queries.get_notes([first, second], include_review_log=True)
+
+
 def test_search_gives_one_entry_per_note(setup):
     desk, client, _ = setup
     note = desk.add("{{c1::renin}} then {{c2::angiotensin}}", "background", "Med::Renal", "Cloze")
-    note.tags = ["Renal"]
-    desk.col.update_note(note)
     desk.sync()
     push(desk, client)
-    [found] = queries.search_notes("renin")["notes"]
-    assert "extra" not in found and "tags" not in found
+    [found] = queries.find_notes("renin")["notes"]
+    assert "extra" not in found
     assert found["cards"] == [{"card": n, "state": "new"} for n in (1, 2)]
     # one unsuspended card makes the note unsuspended
     first, second = desk.col.card_ids_of_note(note.id)
     desk.col.sched.suspend_cards([first])
     desk.sync()
     push(desk, client)
-    assert not queries.search_notes("renin")["notes"][0]["suspended"]
-    assert queries.search_notes("renin", suspended=True)["notes"] == []
+    assert not queries.find_notes("renin")["notes"][0]["suspended"]
+    assert queries.find_notes("renin", suspended=True)["notes"] == []
     with pytest.raises(ValueError, match="isn't suspended"):
         changes.unsuspend_note(note.id)
     desk.col.sched.suspend_cards([second])
     desk.sync()
     push(desk, client)
-    assert queries.search_notes("renin", suspended=True)["notes"][0]["suspended"]
+    assert queries.find_notes("renin", suspended=True)["notes"][0]["suspended"]
     assert changes.unsuspend_note(note.id)["kind"] == "unsuspend"
-    [detailed] = queries.search_notes("renin", include_details=True)["notes"]
-    assert detailed["extra"] == "background" and "tags" not in detailed
+    [detailed] = queries.find_notes("renin", include_details=True)["notes"]
+    assert detailed["extra"] == "background"
     assert all("new_position" in c and "stability" not in c for c in detailed["cards"])
-    assert queries.list_tags("renal") == [{"tag": "Renal", "notes": 1, "cards": 2, "suspended": 1}]
 
 
 @pytest.fixture
 def searchable(setup):
     desk, client, _ = setup
     desk.add("Torsemide is a loop diuretic", "for heart failure", "Med::Renal::Drugs")
-    note = desk.add("Adrenal crisis does not wait", "give hydrocortisone", "Med::Endo")
-    note.tags = ["Endo::Adrenal"]
-    desk.col.update_note(note)
+    desk.add("Adrenal crisis does not wait", "give hydrocortisone", "Med::Endo")
     desk.sync()
     push(desk, client)
     return desk, client
@@ -258,7 +299,7 @@ def searchable(setup):
 
 def found(text=None, **filters):
     """The first word of each matching note."""
-    return sorted(c["front"].split()[0] for c in queries.search_notes(text, **filters)["notes"])
+    return sorted(c["front"].split()[0] for c in queries.find_notes(text, **filters)["notes"])
 
 
 @pytest.mark.parametrize("text, expected", [
@@ -279,6 +320,8 @@ def found(text=None, **filters):
     ("*zzz", []),
     ("not *zzz", ["Adrenal", "Torsemide", "first", "{{c1::furosemide::drug}}"]),
     ("renal", []),
+    ("extra", []),  # nor is a cloze note's extra
+    ("hydrocortisone", ["Adrenal"]),  # but a basic note's back is
     ("   ", ["Adrenal", "Torsemide", "first", "{{c1::furosemide::drug}}"]),
 ])
 def test_text_search(searchable, text, expected):
@@ -297,10 +340,7 @@ def test_bad_searches_are_explained(searchable, text):
 def test_filters_ignore_case(searchable):
     assert found(deck="med::RENAL") == ["Torsemide", "{{c1::furosemide::drug}}"]
     assert found(deck="med::ren") == []
-    assert found(tag="endo") == found(tag="ENDO::adrenal") == ["Adrenal"]
-    assert found(tag="end") == []
     assert len(found(state="New", order="Newest")) == 4
-    assert queries.list_tags("endo")[0]["tag"] == "Endo::Adrenal"
     for bad in ({"state": "old"}, {"order": "random"}):
         with pytest.raises(ValueError, match="Use one of"):
             found(**bad)
@@ -310,24 +350,26 @@ def test_search_index_follows_edits(searchable):
     desk, client = searchable
     note = desk.col.get_note(desk.col.find_notes("Torsemide")[0])
     note.fields[0] = "Bumetanide"
-    note.tags = ["edited"]
     desk.col.update_note(note)
     desk.sync()
     assert not push(desk, client)["full"]
-    assert found("*tanide") == found(tag="edited") == ["Bumetanide"]
+    assert found("*tanide") == ["Bumetanide"]
     assert found("*orsem*") == []
 
 
 def test_old_data_is_indexed_on_startup(searchable):
     with store._open() as db:
         db.execute("delete from word_suffixes")
-        db.execute("delete from note_tags")
+        # as before tags were dropped
+        db.execute("alter table notes add column tags text default 'old'")
+        db.execute("create table note_tags (note_id integer, tag text)")
         db.execute("drop table notes_fts")  # as before: an index with its own copy
         db.execute("create virtual table notes_fts using fts5(front, extra, tags)")
         db.execute("pragma user_version = 0")
     store.upgrade()
-    assert found("*semide", tag=None) == ["Torsemide", "{{c1::furosemide::drug}}"]
-    assert found(tag="endo") == ["Adrenal"]
+    assert found("*semide") == ["Torsemide", "{{c1::furosemide::drug}}"]
+    with store._open() as db:
+        assert "tags" not in {row[1] for row in db.execute("pragma table_info(notes)")}
 
 
 def test_too_many_results_are_refused(setup):
@@ -380,8 +422,8 @@ def test_mcp_endpoint(setup):
     tools = rpc("tools/list", {})["tools"]
     read_only = {t["name"] for t in tools if t["annotations"]["readOnlyHint"]}
     assert read_only == {
-        "overview", "list_decks", "list_tags", "search_notes",
-        "get_note", "review_summary", "list_pending_changes",
+        "overview", "list_decks", "search_notes",
+        "get_notes", "review_summary", "list_pending_changes",
         "suggest_changes", "get_suggestion_status",
     }
     assert {tool["name"] for tool in tools} - read_only == {
@@ -392,10 +434,10 @@ def test_mcp_endpoint(setup):
     # without type hints every argument is advertised, and sent, as a string
     schemas = {tool["name"]: tool["inputSchema"]["properties"] for tool in tools}
     assert schemas["review_summary"]["days"]["type"] == "integer"
-    assert schemas["get_note"]["note_id"]["type"] == "integer"
+    assert schemas["get_notes"]["note_ids"]["items"]["type"] == "integer"
     assert {"type": "boolean"} in schemas["search_notes"]["suspended"]["anyOf"]
     for name, arguments in [
-        ("overview", {}), ("list_decks", {}), ("list_tags", {}),
+        ("overview", {}), ("list_decks", {}),
         ("search_notes", {"text": "first"}),
         ("review_summary", {"days": 7}),
     ]:
@@ -403,7 +445,7 @@ def test_mcp_endpoint(setup):
         assert not result.get("isError"), (name, result)
     note_id = desk.col.find_notes("first")[0]
     for name, arguments in [
-        ("edit_note", {"note_id": note_id, "front": "new", "tags": ["a"]}),
+        ("edit_note", {"note_id": note_id, "front": "new"}),
         ("create_note", {"notetype": "basic", "deck": "default", "front": "made"}),
         ("batch_note", {"changes": [
             {"action": "edit", "note_id": note_id, "extra": "more"},
@@ -417,8 +459,9 @@ def test_mcp_endpoint(setup):
         assert not result.get("isError"), (name, result)
     error = rpc("tools/call", {"name": "unsuspend_note", "arguments": {"note_id": note_id}})
     assert error["isError"] and "isn't suspended" in error["content"][0]["text"]
-    error = rpc("tools/call", {"name": "get_note", "arguments": {"note_id": 0}})
-    assert error["isError"] and "No note with id" in error["content"][0]["text"]
+    arguments = {"note_ids": list(range(21))}
+    error = rpc("tools/call", {"name": "get_notes", "arguments": arguments})
+    assert error["isError"] and "more than 20" in error["content"][0]["text"]
 
 
 @pytest.mark.parametrize("header", ["", "Bearer wrong", "Basic test-token", "test-token"])

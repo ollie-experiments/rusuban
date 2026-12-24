@@ -36,22 +36,26 @@ Card state is new, learning, review or relearning; suspension is separate from s
 A note is suspended only if all of its cards are; unsuspending it unsuspends them all.
 Review ratings: 1 again, 2 hard, 3 good, 4 easy."""
 
-SEARCH_HELP = """Find notes by text, deck (with subdecks), tag (with subtags), state or
+SEARCH_HELP = """Find notes by text, deck (with subdecks), state or
 suspension. All matching ignores case. order: new_position, lapses, difficulty, due or newest.
-Returns one entry per note with all its cards; a note matches if one of its cards passes deck,
-state; suspended is about the whole note. Fails if more than 100 notes match, so search narrowly. pending_new_notes
-holds queued notes that would match; text is matched against existing notes as they are now,
-not queued edits.
+Returns text: notes under a heading per deck, each with its id, front, a non-cloze note's extra,
+and a line per card: cN (N of a {{cN:: cloze), state, again=Again presses/reviews and stab
+(FSRS stability in days), the last two only once reviewed. Suspended notes have no card lines.
+A note matches if one of its cards passes deck, state; suspended is about the whole note. Fails
+if more than 100 notes match, so search narrowly. Queued new notes that would match are listed
+last; text is matched against existing notes as they are now, not queued edits.
 
-By default each card gives only its number (N of a {{cN:: cloze) and state, and
-cloze notes leave out extra, although text also matches it. Set include_details for extra and
-for scheduling: card id, flag, due date, new position, interval, reps, lapses, stability and
-difficulty. Tags are never returned. Use get_note for tags, and before judging or editing a note.
+Leave include_details off for most searches, including when looking for notes to change or
+improve: search plainly, then pass the relevant ones to get_notes, which also gives extra.
+include_details is for narrow searches about scheduling, e.g. finding cards the user often gets
+wrong. It adds cloze extra, card lines for suspended notes, and each card's id, flag, due date,
+new position, interval, reps, lapses and difficulty.
 
 Avoid filtering by subdeck: relevant cards filed elsewhere won't be surfaced. A text search
 is more comprehensive.
 
-text searches whole words in a note's fields and tags:
+text searches whole words in what reviewing shows: the front and back, or on cloze notes only
+the cloze text. It doesn't search a cloze note's extra.
   heart failure       both words (same as: heart and failure)
   heart or renal      either
   renal not adrenal   exclude
@@ -115,7 +119,7 @@ def suggestions_view() -> str:
     return Path(__file__).with_name("view.html").read_text(encoding="utf-8")
 
 
-def tool(function, description, read_only=True, destructive=False, ui=None):
+def tool(function, description, read_only=True, destructive=False, ui=None, structured=None):
     @functools.wraps(function)
     def explained(*args, **kwargs):
         # other exceptions reach the agent without their message
@@ -132,24 +136,27 @@ def tool(function, description, read_only=True, destructive=False, ui=None):
             read_only_hint=False, destructive_hint=destructive, open_world_hint=False
         )
     meta = {"ui": ui} if ui else None
-    mcp.tool(description=description, annotations=annotations, meta=meta)(explained)
+    mcp.tool(
+        description=description, annotations=annotations, meta=meta, structured_output=structured
+    )(explained)
 
 
 tool(queries.overview, "Totals and how old the data is.")
 tool(queries.list_decks, "Every deck with its daily limits, and note and card counts (excluding subdecks).")
 tool(
-    queries.list_tags,
-    "Tags with note, card and suspended note counts, optionally filtered by prefix (any case)."
-    " Fails if more than 100 tags match.",
-)
-tool(
     queries.search_notes,
     SEARCH_HELP,
+    # plain text, without a second copy wrapped in JSON
+    structured=False,
 )
 tool(
-    queries.get_note,
-    "One note, with its fields as HTML, its tags, its cards and their review history, and any"
-    " queued changes.",
+    queries.get_notes,
+    "Up to 20 notes by id, with front and extra as HTML, any queued changes, and a line per card:"
+    " state, again=Again presses/reviews, stab (FSRS stability in days), diff (FSRS difficulty),"
+    " due date and recent (the last 5 ratings, oldest first; 1 = Again to 4 = Easy)."
+    " Set include_review_log only when the exact time, rating, interval and kind of every review"
+    " is needed, as it is long.",
+    structured=False,
 )
 tool(queries.review_summary, "Daily reviews, new cards, lapses and retention for recent days.")
 tool(changes.list_pending_changes, "Changes waiting for the user to apply, 100 at a time.")
@@ -178,9 +185,9 @@ tool(
 )
 tool(
     changes.edit_note,
-    "Propose an edit. Each field given replaces the whole field, so start from get_note's HTML"
-    " (or the pending value) and keep its markup, images and cloze deletions. tags replaces"
-    " all tags. Editing a note again merges into its pending edit." + CLOZE_HELP,
+    "Propose an edit. Each field given replaces the whole field, so start from get_notes' HTML"
+    " (or the pending value) and keep its markup, images and cloze deletions."
+    " Editing a note again merges into its pending edit." + CLOZE_HELP,
     read_only=False,
 )
 tool(changes.unsuspend_note, "Propose unsuspending a suspended note, which unsuspends all of its cards.", read_only=False)

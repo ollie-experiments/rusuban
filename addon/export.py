@@ -4,7 +4,7 @@ import json
 import zlib
 from datetime import date, datetime, timedelta
 
-FORMAT = 1
+FORMAT = 2
 
 # (front field, possible back fields), first match wins
 FIELD_RULES = [
@@ -97,11 +97,11 @@ def read(col, bookmark, excluded=()):
     notetypes = col.models.all()
     names = {m["id"]: [f["name"] for f in m["flds"]] for m in notetypes}
     notes = []
-    for nid, mid, tags, flds in col.db.execute(
-        "select id, mid, tags, flds from notes" + note_where, *filtered_args
+    for nid, mid, flds in col.db.execute(
+        "select id, mid, flds from notes" + note_where, *filtered_args
     ):
         front, back = extract(names[mid], flds.split("\x1f"))
-        notes.append([nid, mid, tags.strip(), front, back])
+        notes.append([nid, mid, front, back])
 
     return {
         "format": FORMAT,

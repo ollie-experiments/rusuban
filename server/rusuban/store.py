@@ -13,12 +13,12 @@ from pathlib import Path
 
 # contentless: the text is already in `notes`, so the index keeps no copy of it
 FTS_TABLE = """create virtual table if not exists notes_fts using fts5(
-    front, extra, tags, content='', contentless_delete=1)"""
+    front, back, content='', contentless_delete=1)"""
 
 SCHEMA = """
 create table if not exists meta (key text primary key, value text);
 create table if not exists notes (
-    id integer primary key, notetype_id integer, tags text, front text, extra text,
+    id integer primary key, notetype_id integer, front text, extra text,
     front_html text, extra_html text);
 create table if not exists cards (
     id integer primary key, note_id integer, deck_id integer, ord integer,
@@ -32,10 +32,6 @@ create table if not exists decks (
     id integer primary key, name text, new_per_day integer,
     reviews_per_day integer, desired_retention real);
 create table if not exists notetypes (id integer primary key, name text);
--- one row per tag, case-folded
-create table if not exists note_tags (note_id integer, tag text);
-create index if not exists note_tags_tag on note_tags (tag);
-create index if not exists note_tags_note on note_tags (note_id);
 -- every ending of every indexed word, for *word and *word* searches
 create table if not exists word_suffixes (
     suffix text, word text, primary key (suffix, word)) without rowid;
@@ -50,9 +46,10 @@ create table if not exists changes (
 create table if not exists suggestions (id text primary key, data text);
 """
 # bump when tables need altering, or those derived from notes rebuilding
-INDEX_VERSION = 2
+INDEX_VERSION = 4
 # suffix lookups need at least this many characters, and skip junk such as base64
 SUFFIX_MIN, WORD_MAX = 3, 100
+CLOZE = re.compile(r"\{\{c\d+(,\d+)*::")
 
 
 class Conflict(Exception):
@@ -134,51 +131,58 @@ def _upgrade(db):
                 db.execute("alter table notes add column extra_html text")
                 # without a bookmark, the next sync sends everything, HTML included
                 db.execute("delete from meta where key = 'usn'")
-            notes = db.execute("select id, tags, front, extra from notes").fetchall()
+            if "tags" in columns:
+                _drop_tags(db)
+            notes = db.execute("select id, front, extra from notes").fetchall()
             db.execute("drop table notes_fts")
             db.execute(FTS_TABLE)
-            _index_text(db, [(nid, front, extra, tags) for nid, tags, front, extra in notes])
-            db.execute("delete from note_tags")
+            _index_text(db, notes)
             db.execute("delete from word_suffixes")
-            _index_tags(db, [(nid, tags) for nid, tags, _, _ in notes])
             _index_words(db)
             db.execute(f"pragma user_version = {INDEX_VERSION}")
     if rebuilt:
         db.execute("vacuum")  # give back the space the old index used
 
 
+def _drop_tags(db):
+    """Tags are no longer kept, in notes or in queued changes."""
+    db.execute("alter table notes drop column tags")
+    db.execute("drop table if exists note_tags")
+    db.execute(
+        "update changes set data = json_remove(data, '$.tags'), base = json_remove(base, '$.tags')"
+    )
+    db.execute("delete from changes where kind = 'edit' and data = '{}'")
+
+
 def fold(text):
-    """For case-insensitive comparison of deck names and tags."""
+    """For case-insensitive comparison of deck names."""
     return unicodedata.normalize("NFC", text).casefold()
 
 
 def _index_text(db, notes):
-    """Index (id, front, extra, tags) rows, without cloze markup."""
-    rows = [(nid, without_cloze(f), without_cloze(e), tags) for nid, f, e, tags in notes]
-    db.executemany(
-        "insert into notes_fts (rowid, front, extra, tags) values (?, ?, ?, ?)", rows
-    )
+    """Index what reviewing shows of (id, front, extra) rows, without cloze markup.
+
+    On cloze notes that's only the front: their extra is background, not the answer.
+    """
+    rows = [
+        (nid, without_cloze(f), "" if CLOZE.search(f) else without_cloze(e))
+        for nid, f, e in notes
+    ]
+    db.executemany("insert into notes_fts (rowid, front, back) values (?, ?, ?)", rows)
     return rows
-
-
-def _index_tags(db, notes):
-    db.executemany(
-        "insert into note_tags values (?, ?)",
-        [(nid, fold(tag)) for nid, tags in notes for tag in tags.split()],
-    )
 
 
 def _index_words(db, notes=None):
     """Add the suffixes of new words: those in `notes`, or in the whole index.
 
-    `notes` holds (front, extra, tags) rows. They go through a temporary FTS5 table
+    `notes` holds (front, back) rows. They go through a temporary FTS5 table
     so that words are split exactly as the search index splits them.
     """
     if notes is None:
         db.execute("create virtual table temp.vocab using fts5vocab(main, notes_fts, row)")
     else:
-        db.execute("create virtual table temp.changed using fts5(front, extra, tags)")
-        db.executemany("insert into temp.changed values (?, ?, ?)", notes)
+        db.execute("create virtual table temp.changed using fts5(front, back)")
+        db.executemany("insert into temp.changed values (?, ?)", notes)
         db.execute("create virtual table temp.vocab using fts5vocab(temp, changed, row)")
     for (word,) in db.execute("select term from temp.vocab").fetchall():
         if not SUFFIX_MIN <= len(word) <= WORD_MAX:
@@ -239,8 +243,8 @@ def apply(payload):
         tables = ("notes", "cards", "revlog")
         before = {t: {r[0] for r in db.execute(f"select id from {t}")} for t in tables}
         notes = [
-            (nid, mid, tags, plain(front), plain(extra), front, extra)
-            for nid, mid, tags, front, extra in payload["notes"]
+            (nid, mid, plain(front), plain(extra), front, extra)
+            for nid, mid, front, extra in payload["notes"]
         ]
         # A delta may resend notes and reviews as they were, which aren't updates
         unchanged = dict.fromkeys(tables, 0)
@@ -251,7 +255,7 @@ def apply(payload):
                     db.execute(query, (row[0],)).fetchone() == tuple(row) for row in rows
                 )
         if full:
-            for table in (*tables, "notes_fts", "note_tags", "word_suffixes"):
+            for table in (*tables, "notes_fts", "word_suffixes"):
                 db.execute(f"delete from {table}")
 
         for table, ids in payload["deleted"].items():
@@ -260,16 +264,10 @@ def apply(payload):
             "delete from notes_fts where rowid = ?",
             [(i,) for i in payload["deleted"]["notes"]],
         )
-        db.executemany(
-            "delete from note_tags where note_id = ?",
-            [(i,) for i in payload["deleted"]["notes"]],
-        )
 
         _upsert(db, "notes", notes)
         db.executemany("delete from notes_fts where rowid = ?", [(n[0],) for n in notes])
-        indexed = _index_text(db, [(n[0], n[3], n[4], n[2]) for n in notes])
-        db.executemany("delete from note_tags where note_id = ?", [(n[0],) for n in notes])
-        _index_tags(db, [(n[0], n[2]) for n in notes])
+        indexed = _index_text(db, [(n[0], n[2], n[3]) for n in notes])
         _index_words(db, None if full else [row[1:] for row in indexed])
         _upsert(db, "cards", payload["cards"])
         _upsert(db, "revlog", payload["revlog"])

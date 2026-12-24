@@ -15,7 +15,7 @@ from . import store
 MAX_BATCH = 100
 MAX_LISTED = 100
 # fields of an edit, and the column each one is compared against
-COLUMNS = {"front": "front_html", "extra": "extra_html", "tags": "tags"}
+COLUMNS = {"front": "front_html", "extra": "extra_html"}
 
 
 class _Item(BaseModel):
@@ -27,7 +27,6 @@ class Edit(_Item):
     note_id: int
     front: str | None = None
     extra: str | None = None
-    tags: list[str] | None = None
 
 
 class Unsuspend(_Item):
@@ -41,7 +40,6 @@ class Create(_Item):
     deck: str
     front: str
     extra: str = ""
-    tags: list[str] = []
 
 
 Item = Annotated[Edit | Unsuspend | Create, Field(discriminator="action")]
@@ -51,10 +49,9 @@ def edit_note(
     note_id: int,
     front: str | None = None,
     extra: str | None = None,
-    tags: list[str] | None = None,
 ):
     with store.writing() as db:
-        return _edit(db, note_id, {"front": front, "extra": extra, "tags": tags})
+        return _edit(db, note_id, {"front": front, "extra": extra})
 
 
 def unsuspend_note(note_id: int):
@@ -62,11 +59,9 @@ def unsuspend_note(note_id: int):
         return _unsuspend(db, note_id)
 
 
-def create_note(
-    notetype: str, deck: str, front: str, extra: str = "", tags: list[str] | None = None
-):
+def create_note(notetype: str, deck: str, front: str, extra: str = ""):
     with store.writing() as db:
-        return _create(db, notetype, deck, front, extra, tags or [])
+        return _create(db, notetype, deck, front, extra)
 
 
 def batch_note(changes: list[Item]):
@@ -99,13 +94,12 @@ def update_pending_change(
     change_id: int,
     front: str | None = None,
     extra: str | None = None,
-    tags: list[str] | None = None,
     deck: str | None = None,
 ):
-    sent = {"front": front, "extra": extra, "tags": tags, "deck": deck}
+    sent = {"front": front, "extra": extra, "deck": deck}
     sent = {key: value for key, value in sent.items() if value is not None}
     if not sent:
-        raise ValueError("Give at least one of front, extra, tags or deck")
+        raise ValueError("Give at least one of front, extra or deck")
     with store.writing() as db:
         change = _get(db, change_id)
         if change is None:
@@ -178,14 +172,12 @@ def _rebase(db, change, done):
 def _edit(db, note_id, sent):
     sent = {key: value for key, value in sent.items() if value is not None}
     if not sent:
-        raise ValueError("Give at least one of front, extra or tags")
+        raise ValueError("Give at least one of front or extra")
     note = _note(db, note_id)
     if ("front" in sent or "extra" in sent) and not (note["front_html"] or note["extra_html"]):
         if note["front_html"] is None:
             raise ValueError("Sync from Anki once before editing notes")
         raise ValueError(f"Note {note_id} has no text fields that can be edited")
-    if "tags" in sent:
-        sent["tags"] = _tags(sent["tags"])
     change = _find(db, "edit", note_id)
     data = dict(change["data"]) if change else {}
     base = dict(change["base"]) if change else {}
@@ -214,11 +206,11 @@ def _unsuspend(db, note_id):
     return _find(db, "unsuspend", note_id) or _add(db, "unsuspend", note_id, {}, {})
 
 
-def _create(db, notetype, deck, front, extra, tags):
-    return _add(db, "create", None, _new_note(db, notetype, deck, front, extra, tags), {})
+def _create(db, notetype, deck, front, extra):
+    return _add(db, "create", None, _new_note(db, notetype, deck, front, extra), {})
 
 
-def _new_note(db, notetype, deck, front, extra, tags):
+def _new_note(db, notetype, deck, front, extra):
     """Check a new note, giving its deck and note type their real names."""
     if not front.strip():
         raise ValueError("front can't be empty")
@@ -227,7 +219,6 @@ def _new_note(db, notetype, deck, front, extra, tags):
         "deck": _named(db, "decks", "deck", deck),
         "front": front,
         "extra": extra,
-        "tags": _tags(tags),
     }
 
 
@@ -239,13 +230,6 @@ def _named(db, table, what, name):
     raise ValueError(f"No {what} called {name!r}. Use one of: {', '.join(names)}")
 
 
-def _tags(tags):
-    for tag in tags:
-        if not tag or len(tag.split()) != 1 or tag != tag.strip():
-            raise ValueError(f"Tag {tag!r} can't be empty or contain spaces")
-    return list(dict.fromkeys(tags))
-
-
 def _note(db, note_id):
     note = db.execute("select * from notes where id = ?", (note_id,)).fetchone()
     if note is None:
@@ -254,8 +238,7 @@ def _note(db, note_id):
 
 
 def _current(note, key):
-    value = note[COLUMNS[key]]
-    return value.split() if key == "tags" else value
+    return note[COLUMNS[key]]
 
 
 def _is_stale(db, change):

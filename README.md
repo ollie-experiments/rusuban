@@ -98,23 +98,23 @@ everything again, which removes unselected decks from the server.
 
 ## Searching
 
-`search_notes` returns one entry per note, with its cards. It takes `text` with whole words, `and`, `or`, `not`, brackets, `"phrases"`
+`search_notes` returns one entry per note, with its cards. Its `text` matches the front and back, or only the cloze text on cloze notes. It takes whole words, `and`, `or`, `not`, brackets, `"phrases"`
 and `furo*`, `*mide` or `*osem*` (3 characters or more). Operators work in any case;
 quote them to search for the word. All matching ignores case.
 
-Results give each card's number and state, leaving out tags, scheduling and, on cloze notes,
-`extra`; `include_details` adds all but the tags. A note counts as suspended only if all its
+Results are compact text grouped by deck, giving each reviewed card's Again count and stability, leaving out scheduling and, on cloze notes,
+`extra`; `include_details` adds those, and is meant for questions about scheduling. A note counts as suspended only if all its
 cards are, in searches, in suspended counts and when unsuspending, which unsuspends every card.
 
-Searches and tag lists with more than 100 results fail, asking the agent
+Searches with more than 100 results fail, asking the agent
 to narrow them.
 
 ## Proposing changes
 
-Agents can edit a note's text and tags, unsuspend it, or create one (`edit_note`,
+Agents can edit a note's text, unsuspend it, or create one (`edit_note`,
 `unsuspend_note`, `create_note`, or several at once with `batch_note`). These are only
 queued: your AnkiWeb collection stays the source of truth, and the server's copy changes
-only by syncing. `get_note` and `search_notes` show what is queued alongside the current
+only by syncing. `get_notes` and `search_notes` show what is queued alongside the current
 note, and agents can revise it (`update_pending_change`) or withdraw it
 (`discard_pending_change`). Repeated edits of a note merge into one.
 
@@ -144,7 +144,7 @@ which save what was sent, rejected or outdated with the synced data, for the las
 
 ## What is stored
 
-- Notes: tags and two text fields, as HTML and as plain text for searching. `Text` + `Extra`/`Back Extra`, `Front` + `Back`,
+- Notes: two text fields, as HTML and as plain text for searching. `Text` + `Extra`/`Back Extra`, `Front` + `Back`,
   `FrontText` + `BackText` or `Simplified` + `Meaning`. Other note types (such as
   image occlusion) are stored without text.
 - Cards: deck, state, suspended, buried, flag, due date or new position, interval,

@@ -48,28 +48,28 @@ def test_reads_show_pending_but_keep_the_current_state(synced):
     desk, _ = synced
     nid = note_id(desk)
     changes.edit_note(nid, front="proposed")
-    note = queries.get_note(nid)
-    assert note["front"] == "first"
-    assert note["pending"][0]["data"] == {"front": "proposed"}
-    [card] = queries.search_notes("first")["notes"]
+    note = queries.get_notes([nid])
+    assert "<front>\nfirst\n</front>" in note
+    assert 'pending: {' in note and '"data":{"front":"proposed"}' in note
+    [card] = queries.find_notes("first")["notes"]
     assert card["pending"][0]["note_id"] == nid
-    assert queries.search_notes("proposed")["notes"] == []
+    assert queries.find_notes("proposed")["notes"] == []
     assert queries.overview()["pending_changes"] == 1
 
 
 def test_get_note_shows_html(synced):
     desk, _ = synced
-    assert "<b>loop</b>" in queries.get_note(note_id(desk, "furosemide"))["front"]
+    assert "<b>loop</b>" in queries.get_notes([note_id(desk, "furosemide")])
 
 
 def test_pending_new_notes_are_searchable(synced):
-    changes.create_note("Basic", "med::renal", "<b>Spironolactone</b>", tags=["K::sparing"])
+    changes.create_note("Basic", "med::renal", "<b>Spironolactone</b>")
 
     def found(text=None, **filters):
-        return len(queries.search_notes(text, **filters)["pending_new_notes"])
+        return len(queries.find_notes(text, **filters)["pending_new_notes"])
 
     assert found() == found("spiron*") == found("*lactone") == 1
-    assert found(deck="Med") == found(tag="k") == found(state="new", suspended=False) == 1
+    assert found(deck="Med") == found(state="new", suspended=False) == 1
     assert found("furosemide") == found(deck="Default") == found(suspended=True) == 0
 
 
@@ -88,7 +88,6 @@ def test_bad_changes_are_refused(synced):
     for call, message in [
         (lambda: changes.edit_note(nid), "at least one"),
         (lambda: changes.edit_note(0, front="x"), "No note"),
-        (lambda: changes.edit_note(nid, tags=["a b"]), "spaces"),
         (lambda: changes.unsuspend_note(nid), "isn't suspended"),
         (lambda: changes.create_note("Nope", "Default", "x"), "No note type"),
         (lambda: changes.create_note("Basic", "Default", " "), "empty"),
@@ -154,7 +153,7 @@ def test_old_database_is_resynced(synced):
         db.execute("pragma user_version = 1")
     store.upgrade()
     assert client.get("/sync").json() == {"bookmark": None}
-    assert queries.get_note(note_id(desk))["front"] == "first"
+    assert "<front>\nfirst\n</front>" in queries.get_notes([note_id(desk)])
     with pytest.raises(ValueError, match="Sync from Anki"):
         changes.edit_note(note_id(desk), front="x")
     assert push(desk, client)["full"]
