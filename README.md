@@ -103,6 +103,18 @@ The add-on can't apply the queue yet. It is served at:
   `note_id`. If an agent revised a change after it was fetched, a rejection is ignored and
   an application keeps the revision as a further edit.
 
+### Suggestions (UI demo)
+
+`suggest_changes` shows edits, unsuspensions and new notes in an
+[MCP App](https://github.com/modelcontextprotocol/ext-apps), for hosts that support them
+(others get a text summary). It takes the same items as `batch_note`, each with an optional
+`reason`, plus `replaces`, the `batch_id` of a set it supersedes. Tick the changes you want
+and press **Send to desktop Anki**.
+
+This is only a demo of the interface: **sending queues nothing**. The view calls two tools
+hidden from the agent, `send_suggestions` and `get_suggestion_status`, which only remember
+in memory what was sent or replaced, until the server restarts.
+
 ## What is stored
 
 - Notes: tags and two text fields, as HTML and as plain text for searching. `Text` + `Extra`/`Back Extra`, `Front` + `Back`,

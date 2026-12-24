@@ -19,7 +19,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
-from . import auth, changes, queries, store
+from . import auth, changes, queries, store, suggest
 
 # the Docker image binds 0.0.0.0; see allowed_hosts() for which requests it answers
 HOST = os.environ.get("RUSUBAN_HOST", "127.0.0.1")
@@ -71,7 +71,17 @@ COMMIT = current_commit()
 mcp = MCPServer("rusuban", instructions=INSTRUCTIONS)
 
 
-def tool(function, description, read_only=True, destructive=False):
+# the view that suggest_changes is shown in
+VIEW_URI = "ui://rusuban/suggest.html"
+VIEW_MIME = "text/html;profile=mcp-app"
+
+
+@mcp.resource(VIEW_URI, mime_type=VIEW_MIME, meta={"ui": {"prefersBorder": False}})
+def suggestions_view() -> str:
+    return Path(__file__).with_name("view.html").read_text(encoding="utf-8")
+
+
+def tool(function, description, read_only=True, destructive=False, ui=None):
     @functools.wraps(function)
     def explained(*args, **kwargs):
         # other exceptions reach the agent without their message
@@ -87,7 +97,8 @@ def tool(function, description, read_only=True, destructive=False):
         annotations = ToolAnnotations(
             read_only_hint=False, destructive_hint=destructive, open_world_hint=False
         )
-    mcp.tool(description=description, annotations=annotations)(explained)
+    meta = {"ui": ui} if ui else None
+    mcp.tool(description=description, annotations=annotations, meta=meta)(explained)
 
 
 tool(queries.overview, "Totals and how old the data is.")
@@ -108,6 +119,27 @@ tool(
 )
 tool(queries.review_summary, "Daily reviews, new cards, lapses and retention for recent days.")
 tool(changes.list_pending_changes, "Changes waiting for the user to apply, 100 at a time.")
+tool(
+    suggest.suggest_changes,
+    "Show the user suggested edits, unsuspensions and new notes, to tick the ones they want."
+    " Prefer this over the other write tools when the user hasn't asked for a specific change."
+    " Takes the same items as batch_note, each with an optional short reason. Give the"
+    " batch_id of an earlier call as replaces only when this set supersedes it. Queues nothing"
+    " (the Send button is currently a demo).",
+    ui={"resourceUri": VIEW_URI},
+)
+# called by the view only, never by the agent
+tool(
+    suggest.send_suggestions,
+    "Send the ticked suggestions (demo: nothing is queued).",
+    read_only=False,
+    ui={"visibility": ["app"]},
+)
+tool(
+    suggest.get_suggestion_status,
+    "Whether a batch of suggestions is open, sent or replaced.",
+    ui={"visibility": ["app"]},
+)
 tool(
     changes.edit_note,
     "Propose an edit. Each field given replaces the whole field, so start from get_note's HTML"

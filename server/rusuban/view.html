@@ -1,0 +1,445 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Suggested changes</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --card: var(--color-background-primary, light-dark(#ffffff, #30302e));
+  --ink: var(--color-text-primary, light-dark(#1f1e1c, #faf9f5));
+  --muted: light-dark(#66635b, #b5b2a8);
+  --line: light-dark(#e4e1d8, #4a4945);
+  --accent: #b4237a;
+  --edit: light-dark(#1d5a96, #8cc0f0);
+  --unsuspend: light-dark(#8a5200, #e8b566);
+  --create: light-dark(#1d6b3c, #7fd0a0);
+  --old: light-dark(#8f2d22, #f0a297);
+  --new: light-dark(#1d5b34, #93d6ae);
+  --sent: light-dark(#eeece6, #262624);
+  --cloze: light-dark(#e3e0d6, #4a4942);
+  --sent-cloze: light-dark(#ffffff, #42413c);
+  --off: light-dark(#e9e6dc, #45443f);
+  --off-ink: light-dark(#57544d, #b5b2a8);
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; background: transparent; }
+body { color: var(--ink); font: 13px/17px var(--font-sans, system-ui, sans-serif); overflow-wrap: anywhere; }
+[hidden] { display: none !important; }
+
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; overflow: hidden; }
+.head { display: flex; align-items: center; gap: 8px; padding: 7px 12px; min-height: 44px; }
+.title { flex: 1; }
+button { height: 30px; padding: 0 12px; border: 0; border-radius: 8px; font: 600 12px var(--font-sans, system-ui, sans-serif);
+  cursor: pointer; background: var(--accent); color: #fff; flex: none; }
+button:disabled { background: var(--off); color: var(--off-ink); cursor: default; }
+.foot { display: flex; align-items: center; gap: 8px; padding: 7px 12px; border-top: 1px solid var(--line); }
+.error { flex: 1; font-size: 11px; color: var(--old); }
+.note { padding: 10px 12px; font-size: 12px; color: var(--muted); }
+
+.row { display: flex; gap: 8px; align-items: flex-start; padding: 7px 12px; border-top: 1px solid var(--line); min-height: 44px; cursor: pointer; }
+.row input { width: 16px; height: 16px; margin: 0; flex: none; accent-color: var(--accent); }
+.body { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1; }
+.meta { display: flex; gap: 6px; font-size: 11px; line-height: 14px; color: var(--muted); }
+.deck { margin-left: auto; text-align: right; }
+.edit b.kind { color: var(--edit); }
+.unsuspend b.kind { color: var(--unsuspend); }
+.create b.kind { color: var(--create); }
+.field { font-size: 11px; line-height: 14px; color: var(--muted); }
+.old { color: var(--old); text-decoration: line-through; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.old :not(sup, .cz) { display: inline; }
+.new { color: var(--new); }
+.reason { font-size: 11px; line-height: 14px; color: var(--muted); }
+
+.cz { background: var(--cloze); border-radius: 4px; padding: 1px 4px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+sup { font-size: 9px; line-height: 0; margin-left: 1px; }
+.hint { opacity: .65; font-style: italic; }
+.html p, .html ul, .html ol, .html table { margin: 0; }
+.html ul, .html ol { padding-left: 18px; }
+.html td, .html th { border: 1px solid var(--line); padding: 0 4px; }
+
+.sent { background: var(--sent); font-size: 11px; line-height: 14px; }
+.sent .head { display: block; min-height: 0; padding: 4px 10px; }
+.sent .item { display: grid; grid-template-columns: 48px minmax(0, 1fr); column-gap: 6px; padding: 3px 10px; border-top: 1px solid var(--line); color: var(--muted); }
+.sent .cz { background: var(--sent-cloze); }
+.sent .done { padding: 4px 10px; border-top: 1px solid var(--line); color: var(--create); }
+
+.skeleton { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-top: 1px solid var(--line); }
+.skeleton span { height: 10px; width: 80%; background: var(--off); border-radius: 4px; }
+.skeleton span:first-child { height: 8px; width: 30%; }
+
+/* fullscreen: the header stays put and rows become separate cards */
+.fullscreen .card { border: 0; border-radius: 0; min-height: 100vh; background: transparent; }
+.fullscreen .card.sent { background: var(--sent); }
+.fullscreen .head { position: sticky; top: 0; z-index: 1; background: var(--card); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.fullscreen .sent .head { display: flex; background: var(--sent); }
+.fullscreen .head .error { flex-basis: 100%; order: 9; }
+.close { background: transparent; color: var(--muted); font-size: 20px; width: 30px; padding: 0; }
+.list { display: block; }
+.fullscreen .list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; align-items: start; max-width: 920px; margin: 0 auto; padding: 16px; }
+.fullscreen .list .row { border: 1px solid var(--line); border-radius: 10px; background: var(--card); }
+.fullscreen .sent .list { display: block; padding: 8px 0; }
+@media (min-width: 700px) { .fullscreen .list { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+"use strict";
+const $ = (tag, props = {}, ...children) => {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children.filter((c) => c !== null && c !== undefined && c !== false));
+  return node;
+};
+const app = document.getElementById("app");
+
+const state = {
+  context: {},
+  items: null,
+  batch: null,
+  message: null,    // shown instead of the review: an error, or no result
+  status: "open",   // open | sending | sent | replaced
+  sentIds: [],
+  failed: false,
+  ticked: new Set(),
+  launcher: false,
+  width: 0,         // the width `launcher` was decided at
+};
+
+// ---------- host messages ----------
+
+const waiting = new Map();
+let nextId = 1;
+const post = (message) => window.parent.postMessage({ jsonrpc: "2.0", ...message }, "*");
+const notify = (method, params = {}) => post({ method, params });
+const request = (method, params) => new Promise((resolve, reject) => {
+  const id = nextId++;
+  waiting.set(id, { resolve, reject });
+  post({ id, method, params });
+});
+
+async function callTool(name, args) {
+  const result = await request("tools/call", { name, arguments: args });
+  if (result.isError) throw new Error(result.content?.[0]?.text);
+  return result.structuredContent ?? JSON.parse(result.content[0].text);
+}
+
+window.addEventListener("message", ({ source, data }) => {
+  if (source !== window.parent || data?.jsonrpc !== "2.0") return;
+  if (data.method === undefined) {
+    const pending = waiting.get(data.id);
+    waiting.delete(data.id);
+    if (data.error) pending?.reject(new Error(data.error.message));
+    else pending?.resolve(data.result);
+    return;
+  }
+  const params = data.params ?? {};
+  if (data.method === "ui/notifications/tool-result") showResult(params);
+  else if (data.method === "ui/notifications/tool-cancelled") showMessage("Cancelled");
+  else if (data.method === "ui/notifications/host-context-changed") applyContext(params);
+  else if (data.id !== undefined) {
+    if (data.method === "ping" || data.method === "ui/resource-teardown") post({ id: data.id, result: {} });
+    else post({ id: data.id, error: { code: -32601, message: "Method not found" } });
+  }
+});
+
+function applyContext(changed) {
+  Object.assign(state.context, changed);
+  const { theme, styles, safeAreaInsets: inset, displayMode } = state.context;
+  const root = document.documentElement;
+  if (theme) root.style.colorScheme = theme;
+  for (const [name, value] of Object.entries(styles?.variables ?? {})) {
+    if (value) root.style.setProperty(name, value);
+  }
+  if (styles?.css?.fonts && !document.getElementById("fonts")) {
+    document.head.append($("style", { id: "fonts", textContent: styles.css.fonts }));
+  }
+  if (inset) document.body.style.padding = `${inset.top}px ${inset.right}px ${inset.bottom}px ${inset.left}px`;
+  root.classList.toggle("fullscreen", displayMode === "fullscreen");
+  if (changed.displayMode || changed.containerDimensions || changed.theme) {
+    decide();
+    render();
+  }
+}
+
+function showMessage(text) {
+  state.message = text;
+  render();
+}
+
+function showResult(result) {
+  const content = result.structuredContent;
+  if (result.isError || !content?.items) {
+    showMessage(result.content?.[0]?.text ?? "No suggestions");
+    return;
+  }
+  state.batch = content.batch_id;
+  state.items = content.items;
+  state.width = 0;
+  decide();
+  render();
+  refresh();
+}
+
+/** The server is the source of truth: a reopened chat replays the original result. */
+async function refresh() {
+  if (!state.batch || state.status === "sending") return;
+  try {
+    apply(await callTool("get_suggestion_status", { batch_id: state.batch }));
+  } catch {
+    // unknown after a server restart; sending will say so
+  }
+}
+
+function apply({ status, sent }) {
+  // never go back to open: sent and replaced are final
+  if (status === "open" || status === state.status) return;
+  state.status = status;
+  state.sentIds = sent ?? [];
+  render();
+}
+
+async function send() {
+  if (state.status !== "open" || !state.ticked.size) return;
+  state.status = "sending";
+  state.failed = false;
+  render();
+  try {
+    let now = await callTool("get_suggestion_status", { batch_id: state.batch });
+    if (now.status === "open") {
+      now = await callTool("send_suggestions", { batch_id: state.batch, item_ids: [...state.ticked] });
+    }
+    state.status = "open";
+    apply(now);
+  } catch {
+    state.status = "open";
+    state.failed = true;
+    render();
+  }
+}
+
+// ---------- card text ----------
+
+const KEEP = new Set(["B", "I", "U", "S", "EM", "STRONG", "BR", "DIV", "P", "UL", "OL", "LI", "SUB", "SUP",
+  "CODE", "PRE", "TABLE", "THEAD", "TBODY", "TR", "TD", "TH", "SPAN"]);
+const DROP = new Set(["SCRIPT", "STYLE", "IFRAME", "OBJECT", "TEMPLATE", "SVG", "MATH"]);
+const escape = (text) => text.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]);
+
+/** Field HTML with only plain formatting tags, and no attributes at all. */
+function sanitise(html) {
+  const walk = (node) => [...node.childNodes].map((child) => {
+    if (child.nodeType === Node.TEXT_NODE) return escape(child.data.replace(/\[sound:[^\]]*\]/g, ""));
+    if (child.nodeType !== Node.ELEMENT_NODE) return "";
+    const tag = child.tagName.toUpperCase();
+    if (tag === "IMG") return "[image]";
+    if (DROP.has(tag)) return "";
+    if (tag === "BR") return "<br>";
+    if (!KEEP.has(tag)) return walk(child);
+    const name = tag.toLowerCase();
+    return `<${name}>${walk(child)}</${name}>`;
+  }).join("");
+  // parsed documents are inert: nothing loads or runs
+  return walk(new DOMParser().parseFromString(html, "text/html").body);
+}
+
+/** Cloze markup as numbered boxes, including hints and nesting. */
+function clozes(html) {
+  const open = [];
+  const out = html.replace(/\{\{c(\d+(?:,\d+)*)::|::|\}\}/g, (token, number) => {
+    const top = open.at(-1);
+    if (number) {
+      open.push({ number, hint: false });
+      return '<span class="cz">';
+    }
+    if (!top) return token;
+    if (token === "::") {
+      if (top.hint) return token;
+      top.hint = true;
+      return ' <span class="hint">';
+    }
+    open.pop();
+    return `${top.hint ? "</span>" : ""}</span><sup>${top.number}</sup>`;
+  });
+  return out + "</span>".repeat(open.length);
+}
+
+const field = (html, className = "") => $("div", { className: `html ${className}`, innerHTML: clozes(sanitise(html)) });
+
+/** Cut the start of the old value so the change is visible on its one line. */
+function clip(before, after) {
+  before.querySelectorAll("br").forEach((br) => br.replaceWith(" "));
+  const a = before.textContent, b = after.textContent;
+  let same = 0;
+  while (same < a.length && a[same] === b[same]) same++;
+  let cut = same - 24;
+  if (cut <= 0) return;
+  const space = a.lastIndexOf(" ", cut);
+  if (space > cut - 16) cut = space + 1;
+  const walker = document.createTreeWalker(before, NodeFilter.SHOW_TEXT);
+  for (let node; (node = walker.nextNode());) {
+    if (cut > node.length) { cut -= node.length; continue; }
+    const range = document.createRange();
+    range.setStart(before, 0);
+    range.setEnd(node, cut);
+    range.deleteContents();
+    before.prepend("…");
+    return;
+  }
+}
+
+// ---------- rendering ----------
+
+const LABELS = { edit: "Edit", unsuspend: "Unsuspend", create: "New" };
+const FIELDS = { front: "Front", extra: "Extra", tags: "Tags" };
+const text = (value) => Array.isArray(value) ? escape(value.join(" ")) : value;
+
+/** The note as it will be: for edits, only the fields that change. */
+function values(item, compact) {
+  if (item.action === "unsuspend") return [field(item.front || item.extra)];
+  if (item.action === "create") {
+    return [field(item.front), item.extra ? field(item.extra) : null,
+      !compact && item.tags.length ? $("div", { className: "field", textContent: `Tags: ${item.tags.join(" ")}` }) : null];
+  }
+  const changed = Object.keys(FIELDS).filter((key) => key in item);
+  const labelled = changed.length > 1 || changed[0] !== "front";
+  return changed.flatMap((key) => {
+    const after = field(text(item[key]) || "(empty)", compact ? "" : "new");
+    if (compact) return [labelled && key === "tags" ? field(`Tags: ${text(item[key])}`) : after];
+    const before = item.old[key].length ? field(text(item.old[key]), "old") : null;
+    if (before) clip(before, after);
+    return [labelled ? $("div", { className: "field", textContent: FIELDS[key] }) : null, before, after];
+  });
+}
+
+function row(item) {
+  const box = $("input", { type: "checkbox", checked: state.ticked.has(item.id), disabled: state.status === "sending" });
+  box.addEventListener("change", () => {
+    state.ticked[box.checked ? "add" : "delete"](item.id);
+    state.failed = false;
+    render();
+    app.querySelector(`[data-item="${item.id}"] input`)?.focus();
+  });
+  const deck = item.deck.split("::").at(-1);
+  const label = $("label", { className: `row ${item.action}` }, box,
+    $("div", { className: "body" },
+      $("div", { className: "meta" },
+        $("b", { className: "kind", textContent: LABELS[item.action] }),
+        $("span", { className: "deck", textContent: deck, title: item.deck })),
+      ...values(item, false).filter(Boolean),
+      state.context.displayMode === "fullscreen" && item.reason
+        ? $("div", { className: "reason", textContent: item.reason }) : null));
+  label.dataset.item = item.id;
+  return label;
+}
+
+const setMode = (mode) => request("ui/request-display-mode", { mode })
+  .then((result) => applyContext({ displayMode: result.mode }))
+  .catch(() => {});
+
+function sendControls() {
+  const sending = state.status === "sending";
+  const button = $("button", {
+    textContent: sending ? "Sending…" : state.failed ? "Try again" : "Send to desktop Anki",
+    disabled: sending || !state.ticked.size,
+  });
+  button.addEventListener("click", send);
+  const error = $("span", { className: "error", textContent: state.failed ? "Couldn't send. Nothing was changed." : "" });
+  return [error, button];
+}
+
+function header(...extra) {
+  const full = state.context.displayMode === "fullscreen";
+  let close = null;
+  if (full && state.context.availableDisplayModes?.includes("inline")) {
+    close = $("button", { className: "close", textContent: "×", ariaLabel: "Close" });
+    close.addEventListener("click", () => setMode("inline"));
+  }
+  return $("div", { className: "head" }, close, $("span", { className: "title", textContent: "Suggested changes" }), ...extra);
+}
+
+const reviewCard = (full) => $("div", { className: "card" },
+  full ? header(...sendControls()) : header(),
+  $("div", { className: "list" }, ...state.items.map(row)),
+  full ? null : $("div", { className: "foot" }, ...sendControls()));
+
+function sentCard() {
+  const items = state.items.filter((item) => state.sentIds.includes(item.id));
+  return $("div", { className: "card sent" }, header(),
+    $("div", { className: "list" }, ...items.map((item) => $("div", { className: "item" },
+      $("b", { textContent: item.action === "unsuspend" ? "Unsusp." : LABELS[item.action] }),
+      $("div", {}, ...values(item, true).filter(Boolean))))),
+    $("div", { className: "done", textContent: "✓ Sent to desktop Anki." }));
+}
+
+function view() {
+  if (state.message) return $("div", { className: "card" }, $("div", { className: "note", textContent: state.message }));
+  if (!state.items) {
+    const bone = () => $("div", { className: "skeleton" }, $("span"), $("span"));
+    return $("div", { className: "card" }, header(), bone(), bone(), bone());
+  }
+  if (state.status === "replaced") {
+    return $("div", { className: "card" }, $("div", { className: "note", textContent: "Replaced by newer suggestions" }));
+  }
+  if (state.status === "sent") return sentCard();
+  if (state.context.displayMode === "fullscreen") return reviewCard(true);
+  if (state.launcher) {
+    const open = $("button", { textContent: "Review changes" });
+    open.addEventListener("click", () => setMode("fullscreen"));
+    return $("div", { className: "card" }, header(open));
+  }
+  return reviewCard(false);
+}
+
+function render() {
+  app.replaceChildren(view());
+}
+
+/** Inline review or launcher? Only on load and on width changes, never while ticking. */
+function decide() {
+  const { displayMode, availableDisplayModes, containerDimensions: size } = state.context;
+  const width = document.documentElement.clientWidth;
+  if (!state.items || displayMode === "fullscreen" || !width || width === state.width) return;
+  state.width = width;
+  state.launcher = false;
+  if (!availableDisplayModes?.includes("fullscreen")) return;
+  if (state.items.length > 3) {
+    state.launcher = true;
+    return;
+  }
+  app.replaceChildren(reviewCard(false));
+  state.launcher = app.offsetHeight > (size?.maxHeight ?? 500);
+}
+
+window.addEventListener("resize", () => {
+  const before = state.width;
+  decide();
+  if (state.width !== before) render();
+});
+window.addEventListener("focus", refresh);
+document.addEventListener("visibilitychange", () => document.hidden || refresh());
+
+async function start() {
+  render();
+  const result = await request("ui/initialize", {
+    protocolVersion: "2026-01-26",
+    appInfo: { name: "rusuban-suggestions", version: "1.0.0" },
+    appCapabilities: { availableDisplayModes: ["inline", "fullscreen"] },
+  });
+  applyContext(result.hostContext ?? {});
+  notify("ui/notifications/initialized");
+  let last = "";
+  new ResizeObserver(() => {
+    const { width, height } = app.getBoundingClientRect();
+    const padding = document.body.offsetHeight - app.offsetHeight;
+    const size = { width: Math.ceil(width), height: Math.ceil(height + padding) };
+    if (JSON.stringify(size) !== last) {
+      last = JSON.stringify(size);
+      notify("ui/notifications/size-changed", size);
+    }
+  }).observe(app);
+}
+start();
+</script>
+</body>
+</html>
