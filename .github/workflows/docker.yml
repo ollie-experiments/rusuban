@@ -48,9 +48,11 @@ jobs:
           cache-from: type=gha
       - name: Check the image answers
         run: |
-          docker run -d --name smoke -p 127.0.0.1:8787:8787 rusuban:smoke
-          curl --fail --retry 20 --retry-delay 1 --retry-all-errors http://127.0.0.1:8787/sync/smoke \
+          docker run -d --name smoke -p 127.0.0.1:8787:8787 -e RUSUBAN_TOKEN=smoke rusuban:smoke
+          curl --fail --retry 20 --retry-delay 1 --retry-all-errors \
+            -H "Authorization: Bearer smoke" http://127.0.0.1:8787/sync/smoke \
             || { docker logs smoke; exit 1; }
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8787/sync/smoke)" = 401
       - uses: docker/build-push-action@v7
         with:
           context: .

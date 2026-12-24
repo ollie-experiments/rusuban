@@ -18,13 +18,17 @@ _opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 _manual = False
 
 
-def _url():
-    base = mw.addonManager.getConfig(__name__)["server_url"].rstrip("/")
-    return f"{base}/sync/{urllib.parse.quote(mw.pm.name, safe='')}"
+def _server():
+    """The sync URL for this profile, and the API token."""
+    config = mw.addonManager.getConfig(__name__)
+    base = config["server_url"].rstrip("/")
+    url = f"{base}/sync/{urllib.parse.quote(mw.pm.name, safe='')}"
+    return url, config.get("token", "").strip()
 
 
-def _request(url, payload=None, timeout=2):
+def _request(url, token, payload=None, timeout=2):
     request = urllib.request.Request(url)
+    request.add_header("Authorization", f"Bearer {token}")
     if payload is not None:
         request.data = gzip.compress(json.dumps(payload).encode(), compresslevel=1)
         request.add_header("Content-Type", "application/json")
@@ -41,6 +45,8 @@ def _report(message, manual):
 
 
 def _describe(error):
+    if isinstance(error, urllib.error.HTTPError) and error.code == 401:
+        return 'Rusuban rejected the token. Set "token" in the Rusuban add-on config.'
     if isinstance(error, urllib.error.HTTPError):
         return f"Rusuban sync failed: server returned {error.code}."
     if isinstance(error, urllib.error.URLError):
@@ -58,9 +64,9 @@ def _summary(result):
     return "\n".join(lines)
 
 
-def _upload(url, payload, manual):
+def _upload(url, token, payload, manual):
     try:
-        message = _summary(_request(url, payload, timeout=60))
+        message = _summary(_request(url, token, payload, timeout=60))
     except Exception as error:
         message = _describe(error)
     try:
@@ -75,8 +81,8 @@ def after_sync():
     if mw.col is None:
         return
     try:
-        url = _url()
-        bookmark = _request(url)["bookmark"]
+        url, token = _server()
+        bookmark = _request(url, token)["bookmark"]
         # read on the main thread: Anki may close the collection right after this
         payload = export.read(mw.col, bookmark)
     except Exception as error:
@@ -86,7 +92,7 @@ def after_sync():
         _report("Rusuban skipped: the AnkiWeb sync didn't finish.", manual)
         return
     # non-daemon, so quitting Anki waits for the upload
-    threading.Thread(target=_upload, args=(url, payload, manual), daemon=False).start()
+    threading.Thread(target=_upload, args=(url, token, payload, manual), daemon=False).start()
 
 
 def sync_both():

@@ -13,12 +13,29 @@ Start the server:
 uv run rusuban
 ```
 
-Or run the Docker image instead. Publish the port on localhost only, as there is
-no authentication:
+Or run the Docker image instead. Publish the port on localhost only, as traffic is
+not encrypted:
 
 ```bash
 docker run -d -p 127.0.0.1:8787:8787 -v rusuban:/data ghcr.io/ollie-experiments/rusuban
 ```
+
+On first launch the server generates an API token, prints it and saves it to
+`~/Library/Application Support/Rusuban/token`. Every request must send it as
+`Authorization: Bearer <token>`. To read it again:
+
+```bash
+cat "$HOME/Library/Application Support/Rusuban/token"
+```
+
+With Docker:
+
+```bash
+docker exec <container> cat /data/token
+```
+
+To choose the token yourself, set `RUSUBAN_TOKEN`. To replace a generated one,
+delete the file and restart the server.
 
 Install the add-on, then restart Anki:
 
@@ -26,10 +43,14 @@ Install the add-on, then restart Anki:
 ln -s "$PWD/addon" "$HOME/Library/Application Support/Anki2/addons21/rusuban"
 ```
 
+In Anki, open **Tools → Add-ons → Rusuban → Config** and paste the token into
+`token`.
+
 Connect an agent, for example Claude Code:
 
 ```bash
-claude mcp add --transport http rusuban http://127.0.0.1:8787/mcp
+claude mcp add --transport http rusuban http://127.0.0.1:8787/mcp \
+  --header "Authorization: Bearer <token>"
 ```
 
 Sync from **Rusuban → Sync AnkiWeb and Rusuban**, or just sync Anki as usual.

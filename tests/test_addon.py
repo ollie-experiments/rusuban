@@ -41,6 +41,7 @@ def run_hook(addon):
 
 def test_hook_uploads_and_reports(addon, tmp_path, monkeypatch):
     monkeypatch.setenv("RUSUBAN_DATA_DIR", str(tmp_path / "mirror"))
+    monkeypatch.setenv("RUSUBAN_TOKEN", "test-token")
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
@@ -51,23 +52,27 @@ def test_hook_uploads_and_reports(addon, tmp_path, monkeypatch):
 
     col = Collection(str(tmp_path / "c.anki2"))
     col.db.execute("update col set ls = scm")  # as if already synced
+    config = {"server_url": f"http://127.0.0.1:{port}"}
     addon.mw = SimpleNamespace(
         col=col,
         pm=SimpleNamespace(name="My Profile"),
         addonManager=SimpleNamespace(
-            getConfig=lambda _: {"server_url": f"http://127.0.0.1:{port}"}
+            getConfig=lambda _: config
         ),
         taskman=SimpleNamespace(run_on_main=lambda f: f()),
     )
     messages = []
     monkeypatch.setattr(addon, "_report", lambda message, manual: messages.append(message))
     try:
+        run_hook(addon)  # no token configured yet
+        config["token"] = "test-token"
         run_hook(addon)
         run_hook(addon)
     finally:
         server.should_exit = True
-    assert "full sync complete" in messages[0]
-    assert "delta sync complete" in messages[1]
+    assert "rejected the token" in messages[0]
+    assert "full sync complete" in messages[1]
+    assert "delta sync complete" in messages[2]
     assert store.profiles() == ["My Profile"]
 
 

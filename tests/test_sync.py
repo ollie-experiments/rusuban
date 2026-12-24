@@ -13,7 +13,7 @@ from anki.collection import Collection
 from starlette.testclient import TestClient
 
 import export
-from rusuban import queries, store
+from rusuban import auth, queries, store
 from rusuban.server import create_app
 
 
@@ -77,7 +77,12 @@ def setup(tmp_path, monkeypatch, sync_endpoint):
     desk.add("first")
     desk.add("{{c1::furosemide::drug}} is a <b>loop</b> diuretic", "extra", "Med::Renal", "Cloze")
     desk.sync(upload=True)
-    with TestClient(create_app(), base_url="http://127.0.0.1:8787") as client:
+    monkeypatch.setenv("RUSUBAN_TOKEN", "test-token")
+    with TestClient(
+        create_app(),
+        base_url="http://127.0.0.1:8787",
+        headers={"authorization": "Bearer test-token"},
+    ) as client:
         yield desk, client, lambda: Device(tmp_path / "phone.anki2", sync_endpoint)
 
 
@@ -262,3 +267,23 @@ def test_mcp_endpoint(setup):
         assert not result.get("isError"), (name, result)
     error = rpc("tools/call", {"name": "sql", "arguments": {"sql": "select nope"}})
     assert error["isError"] and "no such column" in error["content"][0]["text"]
+
+
+@pytest.mark.parametrize("header", ["", "Bearer wrong", "Basic test-token", "test-token"])
+def test_token_is_required(setup, header):
+    _, client, _ = setup
+    headers = {"authorization": header}
+    assert client.get("/sync/Test", headers=headers).status_code == 401
+    assert client.post("/sync/Test", json={}, headers=headers).status_code == 401
+    assert client.post("/mcp", json={}, headers=headers).status_code == 401
+
+
+def test_token_is_generated_once(tmp_path, monkeypatch):
+    monkeypatch.setenv("RUSUBAN_DATA_DIR", str(tmp_path / "mirror"))
+    monkeypatch.delenv("RUSUBAN_TOKEN", raising=False)
+    token = auth.load_token()
+    assert len(token) >= 32
+    assert auth.load_token() == token
+    assert auth.token_path().stat().st_mode & 0o777 == 0o600
+    monkeypatch.setenv("RUSUBAN_TOKEN", "chosen")
+    assert auth.load_token() == "chosen"

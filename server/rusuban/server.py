@@ -14,7 +14,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
-from . import queries, store
+from . import auth, queries, store
 
 # the Docker image binds 0.0.0.0; requests must still be addressed to localhost
 HOST = os.environ.get("RUSUBAN_HOST", "127.0.0.1")
@@ -87,13 +87,16 @@ async def post_changes(request: Request):
 
 def create_app():
     app = mcp.streamable_http_app(stateless_http=True, json_response=True, host=HOST)
+    app.add_middleware(auth.RequireToken, token=auth.load_token())
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
     return app
 
 
 def main():
-    print(f"Rusuban MCP server: http://{HOST}:{PORT}/mcp")
-    uvicorn.run(create_app(), host=HOST, port=PORT)
+    app = create_app()
+    source = "RUSUBAN_TOKEN" if os.environ.get("RUSUBAN_TOKEN", "").strip() else auth.token_path()
+    print(f"Rusuban MCP server: http://{HOST}:{PORT}/mcp\nAPI token from {source}", flush=True)
+    uvicorn.run(app, host=HOST, port=PORT)
 
 
 if __name__ == "__main__":
