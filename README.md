@@ -10,7 +10,7 @@ After each AnkiWeb sync, the add-on in `addon/` sends what changed to a server o
 Start the server:
 
 ```bash
-uv run rusuban
+uv run --project server rusuban
 ```
 
 Or run the Docker image instead. Publish the port on localhost only, as traffic is
@@ -36,6 +36,12 @@ docker exec <container> cat /data/token
 
 To choose the token yourself, set `RUSUBAN_TOKEN`. To replace a generated one,
 delete the file and restart the server.
+
+`GET /ping` returns the commit the server is running:
+
+```bash
+curl -H "Authorization: Bearer <token>" http://127.0.0.1:8787/ping
+```
 
 Install the add-on, then restart Anki:
 
@@ -79,7 +85,7 @@ change hasn't reached AnkiWeb.
 ## Tests
 
 ```bash
-uv run pytest
+cd server && uv run pytest
 ```
 
 They use Anki's own sync server on localhost, never AnkiWeb.

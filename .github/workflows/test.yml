@@ -1,0 +1,21 @@
+name: Test
+
+on:
+  push:
+    branches: [main]
+    # the Docker workflow runs these tests when server/ changes
+    paths-ignore: ["server/**"]
+  pull_request:
+    paths-ignore: ["server/**"]
+  workflow_call:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      - run: uv run --frozen pytest
+        working-directory: server

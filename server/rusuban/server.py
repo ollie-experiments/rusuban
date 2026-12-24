@@ -5,6 +5,8 @@ import gzip
 import json
 import os
 import sqlite3
+import subprocess
+from pathlib import Path
 
 import uvicorn
 from mcp.server.mcpserver import MCPServer
@@ -34,6 +36,24 @@ decks(id, name, new_per_day, reviews_per_day, desired_retention) -- name uses ::
 notetypes(id, name)
 notes_fts(front, extra, tags) -- FTS5, rowid = notes.id"""
 
+
+
+def current_commit():
+    """Set by the Docker build; a source checkout asks git."""
+    if built := os.environ.get("RUSUBAN_COMMIT", "").strip():
+        return built
+    try:
+        return subprocess.run(
+            ["git", "rev-parse", "HEAD"], cwd=Path(__file__).parent,
+            capture_output=True, text=True, check=True,
+        ).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        return "unknown"
+
+
+# read at startup, so a later checkout doesn't misreport the running code
+COMMIT = current_commit()
+
 mcp = MCPServer("rusuban", instructions=INSTRUCTIONS)
 
 
@@ -60,6 +80,11 @@ tool(
 tool(queries.get_note, "One note with its cards and their review history.")
 tool(queries.review_summary, "Daily reviews, new cards, lapses and retention for recent days.")
 tool(queries.run_sql, SQL_HELP, name="sql")
+
+
+@mcp.custom_route("/ping", methods=["GET"])
+async def ping(request: Request):
+    return JSONResponse({"commit": COMMIT})
 
 
 @mcp.custom_route("/sync/{profile}", methods=["GET"])

@@ -16,7 +16,7 @@ from anki.collection import Collection
 from rusuban import store
 from rusuban.server import create_app
 
-ADDON = Path(__file__).parent.parent / "addon"
+ADDON = Path(__file__).parents[2] / "addon"
 
 
 @pytest.fixture

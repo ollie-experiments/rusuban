@@ -1,6 +1,5 @@
 *
 !pyproject.toml
 !uv.lock
-!README.md
-!server
+!rusuban
 **/__pycache__

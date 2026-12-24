@@ -2,7 +2,6 @@
 name = "rusuban"
 version = "0.1.0"
 description = "A local, read-only mirror of your Anki collection, served to agents over MCP"
-readme = "README.md"
 requires-python = ">=3.11"
 dependencies = ["mcp>=2,<3", "uvicorn", "starlette"]
 
@@ -18,7 +17,7 @@ build-backend = "hatchling.build"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["addon"]
+pythonpath = ["../addon"]
 
 [tool.hatch.build.targets.wheel]
-packages = ["server/rusuban"]
+packages = ["rusuban"]

@@ -3,18 +3,16 @@ name: Docker
 on:
   push:
     branches: [main]
-    tags: ["v*"]
+    tags: ["v*"] # path filters don't apply to tags
+    paths: ["server/**"]
   pull_request:
+    paths: ["server/**"]
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    uses: ./.github/workflows/test.yml
     permissions:
       contents: read
-    steps:
-      - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.4.2
-      - run: uv run --frozen pytest
 
   image:
     needs: test
@@ -42,7 +40,8 @@ jobs:
             type=sha
       - uses: docker/build-push-action@v7
         with:
-          context: .
+          context: server
+          build-args: RUSUBAN_COMMIT=${{ github.sha }}
           load: true
           tags: rusuban:smoke
           cache-from: type=gha
@@ -50,12 +49,14 @@ jobs:
         run: |
           docker run -d --name smoke -p 127.0.0.1:8787:8787 -e RUSUBAN_TOKEN=smoke rusuban:smoke
           curl --fail --retry 20 --retry-delay 1 --retry-all-errors \
-            -H "Authorization: Bearer smoke" http://127.0.0.1:8787/sync/smoke \
+            -H "Authorization: Bearer smoke" http://127.0.0.1:8787/ping \
+            | grep -F '${{ github.sha }}' \
             || { docker logs smoke; exit 1; }
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8787/sync/smoke)" = 401
       - uses: docker/build-push-action@v7
         with:
-          context: .
+          context: server
+          build-args: RUSUBAN_COMMIT=${{ github.sha }}
           platforms: linux/amd64,linux/arm64
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
