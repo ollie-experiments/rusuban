@@ -42,8 +42,12 @@ def _request(url, token, payload=None, timeout=10):
         request.data = body.getvalue()
         request.add_header("Content-Type", "application/json")
         request.add_header("Content-Encoding", "gzip")
-    with _opener.open(request, timeout=timeout) as response:
-        return json.load(response)
+    try:
+        with _opener.open(request, timeout=timeout) as response:
+            return json.load(response)
+    except Exception as error:
+        error.endpoint = f"{request.get_method()} {url}"  # for _describe
+        raise
 
 
 def _report(message, manual):
@@ -62,21 +66,47 @@ def _fail(explanation):
         # window, which would take this dialog with it when it closes
         parent=mw,
         title="Rusuban sync failed",
+        # a server's error page is often HTML, which Qt would otherwise render
+        textFormat="plain",
     )
 
 
-def _describe(error):
+def _explain(error):
+    """What to do about the error, if we know."""
     if isinstance(error, urllib.error.HTTPError):
         if error.code == 401:
             return f"The server rejected the API key. Check it in {SET_KEY_HINT}."
+        if error.code == 404:
+            return "Nothing was found at this address. Check server_url in Configure."
         if error.code == 409:
             return "The server's copy changed during this sync. Sync again."
-        return f"The server returned error {error.code}. Its log has the details."
+        return "The server returned an error."
     if isinstance(error, urllib.error.URLError):
         if isinstance(error.reason, ConnectionRefusedError):
             return "The server isn't running. Start it with: uv run rusuban"
-        return f"Couldn't reach the server: {error.reason}"
-    return f"{type(error).__name__}: {error}"
+        return "Couldn't reach the server."
+    return "Something went wrong."
+
+
+def _detail(error):
+    """The error itself, with whatever the server said about it."""
+    if not isinstance(error, urllib.error.HTTPError):
+        return f"{type(error).__name__}: {error}"
+    try:
+        body = error.read(500).decode(errors="replace").strip()
+    except OSError:
+        body = ""
+    return f"HTTP {error.code} {error.reason}" + (f"\n{body}" if body else "")
+
+
+def _describe(error):
+    lines = [_explain(error), ""]
+    # unset if the error didn't come from a request
+    endpoint = getattr(error, "endpoint", None)
+    if endpoint:
+        lines.append(endpoint)
+    lines.append(_detail(error))
+    return "\n".join(lines)
 
 
 def _summary(result):

@@ -78,6 +78,7 @@ def test_hook_uploads_and_reports(addon, tmp_path, monkeypatch):
         server.should_exit = True
     assert "no API key" in messages[0]
     assert "rejected the API key" in messages[1]
+    assert f"GET http://127.0.0.1:{port}/sync\nHTTP 401 Unauthorized" in messages[1]
     assert len(messages) == 2  # successful syncs show nothing
     assert first.startswith("Full sync: ")
     assert addon.last_result_label() == "Delta sync: 0 added, 0 updated, 0 deleted"
@@ -102,3 +103,4 @@ def test_hook_explains_a_stopped_server(addon, monkeypatch):
     monkeypatch.setattr(addon, "_fail", messages.append)
     addon.after_sync()
     assert "isn't running" in messages[0]
+    assert "GET http://127.0.0.1:1/sync\nURLError: " in messages[0]
