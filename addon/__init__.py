@@ -45,9 +45,9 @@ def _request(url, token, payload=None, timeout=2):
 
 def _report(message, manual):
     if manual:
-        showInfo(message, title="Rusuban")
+        showInfo(message, parent=mw, title="Rusuban")
     else:
-        tooltip(message.replace("\n", "<br>"))
+        tooltip(message.replace("\n", "<br>"), parent=mw)
 
 
 def _fail(explanation):
@@ -55,6 +55,9 @@ def _fail(explanation):
     showWarning(
         f"{explanation}\n\nAnki itself is unaffected. The next successful Rusuban sync"
         " will send anything that was missed.",
+        # not the default, the active window: that can be Anki's sync progress
+        # window, which would take this dialog with it when it closes
+        parent=mw,
         title="Rusuban sync failed",
     )
 
@@ -169,7 +172,7 @@ def _setup_menu():
     # stop macOS moving an item with this name into the application menu
     config.setMenuRole(QAction.MenuRole.NoRole)
     qconnect(config.triggered, configure)
-    for action in (sync, last, config):
+    for action in (last, sync, config):
         menu.addAction(action)
 
     qconnect(menu.aboutToShow, lambda: last.setText(last_synced_label(mw.pm.name)))
