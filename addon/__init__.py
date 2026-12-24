@@ -8,11 +8,10 @@ import urllib.request
 from datetime import datetime
 
 from aqt import gui_hooks, mw
-from aqt.addons import AddonsDialog, ConfigEditor
-from aqt.qt import QAction, QEventLoop, QInputDialog, QLineEdit, QMenu, qconnect
+from aqt.qt import QAction, QEventLoop, QMenu, qconnect
 from aqt.utils import showInfo, showWarning, tooltip
 
-from . import deck_dialog, export
+from . import export, settings_dialog
 
 # ignore any system proxy: the server is on this machine
 _opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -21,7 +20,7 @@ _manual = False
 TOKEN = "rusubanToken"
 LAST_SYNCED = "rusubanLastSynced"
 EXCLUDED = "rusubanExcludedDecks"
-SET_KEY_HINT = "Tools > Rusuban > Set API key"
+CONFIGURE_HINT = "Tools > Rusuban > Configure"
 
 
 def _server():
@@ -76,9 +75,9 @@ def _explain(error):
     """What to do about the error, if we know."""
     if isinstance(error, urllib.error.HTTPError):
         if error.code == 401:
-            return f"The server rejected the API key. Check it in {SET_KEY_HINT}."
+            return f"The server rejected the API key. Check it in {CONFIGURE_HINT}."
         if error.code == 404:
-            return "Nothing was found at this address. Check server_url in Configure."
+            return "Nothing was found at this address. Check the server URL in Configure."
         if error.code == 409:
             return "The server's copy changed during this sync. Sync again."
         return "The server returned an error."
@@ -187,7 +186,7 @@ def after_sync():
     if mw.col is None:
         return
     if not _server()[1]:
-        _fail(f"This profile has no API key. Set one in {SET_KEY_HINT}.")
+        _fail(f"This profile has no API key. Set one in {CONFIGURE_HINT}.")
         return
     try:
         result = _sync()
@@ -210,32 +209,24 @@ def sync_both():
     mw.on_sync_button_clicked()
 
 
-def set_api_key():
-    old = mw.pm.profile.get(TOKEN, "")
-    key, accepted = QInputDialog.getText(
-        mw, "Rusuban", "API key for this profile:", QLineEdit.EchoMode.Password, old
-    )
-    key = key.strip()
-    if not accepted or key == old:
-        return
-    mw.pm.profile[TOKEN] = key
-    # a different key has its own mirror, which hasn't had this sync
-    mw.pm.profile.pop(LAST_SYNCED, None)
-    mw.pm.save()
-
-
-def select_decks():
-    excluded = deck_dialog.ask(mw, mw.col, mw.pm.profile.get(EXCLUDED, []))
-    if excluded is not None:
-        mw.pm.profile[EXCLUDED] = excluded
-        mw.pm.save()
-
-
 def configure():
-    """The same editor as Tools > Add-ons > Config."""
-    module = mw.addonManager.addonFromModule(__name__)
-    dialog = AddonsDialog(mw.addonManager)
-    ConfigEditor(dialog, module, mw.addonManager.getConfig(module))
+    config = mw.addonManager.getConfig(__name__)
+    old_key = mw.pm.profile.get(TOKEN, "")
+    values = settings_dialog.ask(
+        mw, mw.col, config["server_url"], old_key, mw.pm.profile.get(EXCLUDED, [])
+    )
+    if values is None:
+        return
+    server_url, key, excluded = values
+    if server_url and server_url != config["server_url"]:
+        # shared by all profiles, unlike the rest
+        mw.addonManager.writeConfig(__name__, config | {"server_url": server_url})
+    if key != old_key:
+        mw.pm.profile[TOKEN] = key
+        # a different key has its own mirror, which hasn't had this sync
+        mw.pm.profile.pop(LAST_SYNCED, None)
+    mw.pm.profile[EXCLUDED] = excluded
+    mw.pm.save()
 
 
 def _setup_menu():
@@ -246,15 +237,11 @@ def _setup_menu():
     qconnect(sync.triggered, sync_both)
     last = QAction("Last synced: never", mw)
     last.setEnabled(False)
-    api_key = QAction("Set API key", mw)
-    qconnect(api_key.triggered, set_api_key)
-    decks = QAction("Select decks", mw)
-    qconnect(decks.triggered, select_decks)
     config = QAction("Configure", mw)
     # stop macOS moving an item with this name into the application menu
     config.setMenuRole(QAction.MenuRole.NoRole)
     qconnect(config.triggered, configure)
-    for action in (last, sync, decks, api_key, config):
+    for action in (last, sync, config):
         menu.addAction(action)
 
     outcome = QAction("", mw)

@@ -61,7 +61,7 @@ Install the add-on, then restart Anki:
 ln -s "$PWD/addon" "$HOME/Library/Application Support/Anki2/addons21/rusuban"
 ```
 
-In each Anki profile, open **Tools → Rusuban → Set API key** and paste that profile's key.
+In each Anki profile, open **Tools → Rusuban → Configure** and paste that profile's key.
 
 Connect an agent, for example Claude Code:
 
@@ -72,7 +72,7 @@ claude mcp add --transport http rusuban http://127.0.0.1:8787/mcp \
 
 Sync from **Tools → Rusuban → Sync AnkiWeb and Rusuban**, or just sync Anki as usual.
 
-**Tools → Rusuban → Select decks** chooses what each profile syncs. New decks, including
+**Tools → Rusuban → Configure** also chooses the decks each profile syncs. New decks, including
 subdecks of unselected ones, are selected by default. The next sync after a change sends
 everything again, which removes unselected decks from the server.
 
@@ -97,7 +97,7 @@ to narrow them.
 
 No media. One database per API key, named from a hash of the key, in
 `~/Library/Application Support/Rusuban` (`RUSUBAN_DATA_DIR` to change). `RUSUBAN_PORT` changes the port; also set
-`server_url` in the add-on config.
+the server URL in **Tools → Rusuban → Configure**.
 
 ## How syncing works
 

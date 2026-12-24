@@ -22,7 +22,7 @@ ADDON = Path(__file__).parents[2] / "addon"
 
 @pytest.fixture
 def addon(monkeypatch):
-    for name in ("aqt", "aqt.addons", "aqt.qt", "aqt.utils"):
+    for name in ("aqt", "aqt.qt", "aqt.theme", "aqt.utils"):
         monkeypatch.setitem(sys.modules, name, MagicMock())
     spec = importlib.util.spec_from_file_location(
         "rusuban_addon", ADDON / "__init__.py", submodule_search_locations=[str(ADDON)]

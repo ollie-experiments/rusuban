@@ -1,8 +1,13 @@
-"""The Select decks dialog."""
+"""The Configure dialog: server, API key and which decks to sync."""
 
+from pathlib import Path
+
+from aqt import colors
 from aqt.qt import (
     QDialog,
     QDialogButtonBox,
+    QFormLayout,
+    QFrame,
     QHBoxLayout,
     QHeaderView,
     QLabel,
@@ -14,6 +19,7 @@ from aqt.qt import (
     QVBoxLayout,
     qconnect,
 )
+from aqt.theme import theme_manager
 
 from .export import HOME_DECK
 
@@ -21,19 +27,76 @@ ID = Qt.ItemDataRole.UserRole
 ON, OFF, MIXED = Qt.CheckState.Checked, Qt.CheckState.Unchecked, Qt.CheckState.PartiallyChecked
 
 
-class DeckDialog(QDialog):
-    """Edits the set of excluded deck ids, so that new decks are always included.
+def _stylesheet():
+    """Flat controls and filled checkboxes, in the colours of Anki's current theme."""
+    border, strong, panel, button, accent, tick = (
+        theme_manager.var(color)
+        for color in (
+            colors.BORDER,
+            colors.BORDER_STRONG,
+            colors.CANVAS_ELEVATED,
+            colors.BUTTON_BG,
+            colors.BUTTON_PRIMARY_BG,
+            colors.BUTTON_PRIMARY_GRADIENT_END,  # darker, for the checkboxes
+        )
+    )
+    icons = Path(__file__).parent.as_posix()
+    return f"""
+    QLineEdit, QPushButton {{
+        border: 1px solid {border}; border-radius: 6px; min-height: 28px; margin: 0;
+    }}
+    QLineEdit {{ padding: 0 8px; background: {panel}; }}
+    QLineEdit:focus {{ border-color: {accent}; }}
+    QPushButton {{ padding: 0 14px; background: {button}; }}
+    QPushButton:hover {{ background: {panel}; }}
+    QPushButton:focus {{ border: 2px solid {accent}; }}
+    QPushButton#save {{
+        background: {accent}; border-color: {accent}; color: white; font-weight: bold;
+    }}
+    QPushButton#save:focus {{ border: 2px solid {strong}; }}
+    QTreeWidget {{ border: 1px solid {border}; border-radius: 8px; background: {panel}; }}
+    QTreeWidget::item {{ height: 30px; }}
+    QTreeWidget::indicator {{
+        width: 14px; height: 14px; border-radius: 4px; border: 1px solid {strong};
+    }}
+    QTreeWidget::indicator:checked, QTreeWidget::indicator:indeterminate {{
+        background: {tick}; border-color: {tick};
+    }}
+    QTreeWidget::indicator:checked {{ image: url("{icons}/check.svg"); }}
+    QTreeWidget::indicator:indeterminate {{ image: url("{icons}/dash.svg"); }}
+    """
+
+
+class SettingsDialog(QDialog):
+    """Edits the server URL, API key and the set of excluded deck ids.
+
+    Storing exclusions means new decks are always included.
 
     Checking a deck also checks its current subdecks.
     """
 
-    def __init__(self, parent, col, excluded):
+    def __init__(self, parent, col, server_url, api_key, excluded):
         super().__init__(parent)
         self.excluded = set(excluded)
         self.setWindowTitle("Rusuban")
-        self.resize(560, 640)
+        self.setStyleSheet(_stylesheet())
+        self.resize(560, 720)
 
         layout = QVBoxLayout(self)
+        form = QFormLayout()
+        form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+        self.server_url = QLineEdit(server_url)
+        self.api_key = QLineEdit(api_key)
+        self.api_key.setEchoMode(QLineEdit.EchoMode.Password)
+        self.api_key.setPlaceholderText("For this profile")
+        form.addRow("Server URL", self.server_url)
+        form.addRow("API key", self.api_key)
+        layout.addLayout(form)
+        line = QFrame()
+        line.setFixedHeight(1)
+        line.setStyleSheet(f"background: {theme_manager.var(colors.BORDER)};")
+        layout.addWidget(line)
+
         heading = QLabel("Select decks to sync")
         font = heading.font()
         font.setBold(True)
@@ -65,7 +128,6 @@ class DeckDialog(QDialog):
         self.tree.header().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
         layout.addWidget(self.tree)
         self._fill(col)
-        self.tree.expandAll()
         self._expanded = None  # what was expanded before filtering
         qconnect(self.tree.itemChanged, self._changed)
 
@@ -82,6 +144,7 @@ class DeckDialog(QDialog):
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel
         )
+        buttons.button(QDialogButtonBox.StandardButton.Save).setObjectName("save")
         qconnect(buttons.accepted, self.accept)
         qconnect(buttons.rejected, self.reject)
         footer.addWidget(buttons)
@@ -169,10 +232,14 @@ class DeckDialog(QDialog):
             self._expanded = None
 
 
-def ask(parent, col, excluded):
-    """The new list of excluded deck ids, or None if cancelled."""
-    dialog = DeckDialog(parent, col, excluded)
+def ask(parent, col, server_url, api_key, excluded):
+    """The new (server_url, api_key, excluded), or None if cancelled."""
+    dialog = SettingsDialog(parent, col, server_url, api_key, excluded)
     if not dialog.exec():
         return None
-    # forget decks that no longer exist
-    return sorted(dialog.excluded & {d["id"] for d in col.decks.all()})
+    return (
+        dialog.server_url.text().strip(),
+        dialog.api_key.text().strip(),
+        # forget decks that no longer exist
+        sorted(dialog.excluded & {d["id"] for d in col.decks.all()}),
+    )
