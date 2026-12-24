@@ -1,6 +1,7 @@
 """Reads what needs sending from a collection. No GUI or network code."""
 
 import json
+import zlib
 from datetime import date, datetime, timedelta
 
 FORMAT = 1
@@ -13,6 +14,8 @@ FIELD_RULES = [
     ("Simplified", ["Meaning"]),
 ]
 REVIEW_KINDS = ["learn", "review", "relearn", "filtered", "manual", "rescheduled"]
+# a card's own deck, even while it sits in a filtered deck
+HOME_DECK = "case when odid then odid else did end"
 
 
 def extract(names, values):
@@ -35,19 +38,24 @@ def is_settled(col):
     )
 
 
-def read(col, bookmark):
+def read(col, bookmark, excluded=()):
     """Return the payload to send, or None if the collection isn't settled.
 
     bookmark is whatever the server saved last time, or None.
+    excluded holds the ids of decks to leave out; every other deck is sent.
     """
     if not is_settled(col):
         return None
     scm, usn = col.db.first("select scm, usn from col")
+    excluded = sorted(excluded)
+    # changes when the chosen decks do, and is 0 when none are excluded
+    selection = zlib.crc32(",".join(map(str, excluded)).encode())
     full = (
         not bookmark
         or bookmark.get("format") != FORMAT
         or bookmark.get("scm") != scm
         or bookmark.get("usn", 0) > usn
+        or bookmark.get("selection", 0) != selection
     )
     where, args = ("", ()) if full else (" where usn >= ?", (bookmark["usn"],))
 
@@ -57,11 +65,40 @@ def read(col, bookmark):
             if kind in (0, 1):
                 deleted["cards" if kind == 0 else "notes"].append(oid)
 
+    # ids of the cards in excluded decks, as SQL
+    hidden = f"select id from cards where {HOME_DECK} in ({','.join(map(str, map(int, excluded)))})"
+    # notes with no card outside those decks stay out too
+    visible_note = f"id in (select nid from cards where id not in ({hidden}))"
+
+    note_where, revlog_where = where, where
+    if excluded and full:
+        note_where = f" where {visible_note}"
+        revlog_where = f" where cid not in ({hidden})"
+    elif excluded:
+        # A changed card may have just moved into or out of an excluded deck,
+        # which leaves its note and reviews unchanged. So go by the changed cards.
+        since = bookmark["usn"]
+        changed = f"select id from cards where usn >= {int(since)}"
+        touched = f"(usn >= {int(since)} or id in (select nid from cards where usn >= {int(since)}))"
+        note_where = f" where {touched} and {visible_note}"
+        revlog_where = (
+            f" where (usn >= {int(since)} or cid in ({changed})) and cid not in ({hidden})"
+        )
+        deleted["cards"] += col.db.list(f"{changed} and id in ({hidden})")
+        deleted["notes"] += col.db.list(
+            f"select id from notes where {touched} and not {visible_note}"
+        )
+        deleted["revlog"] = col.db.list(
+            f"select id from revlog where cid in ({changed} and id in ({hidden}))"
+        )
+    # the filtered queries have their values written in
+    filtered_args = () if excluded else args
+
     notetypes = col.models.all()
     names = {m["id"]: [f["name"] for f in m["flds"]] for m in notetypes}
     notes = []
     for nid, mid, tags, flds in col.db.execute(
-        "select id, mid, tags, flds from notes" + where, *args
+        "select id, mid, tags, flds from notes" + note_where, *filtered_args
     ):
         front, back = extract(names[mid], flds.split("\x1f"))
         notes.append([nid, mid, tags.strip(), front, back])
@@ -70,18 +107,18 @@ def read(col, bookmark):
         "format": FORMAT,
         "full": full,
         "base": None if full else bookmark,
-        "bookmark": {"format": FORMAT, "scm": scm, "usn": usn},
+        "bookmark": {"format": FORMAT, "scm": scm, "usn": usn, "selection": selection},
         "rollover": col.get_config("rollover", 4),
         "notes": notes,
-        "cards": _cards(col, where, args),
+        "cards": [c for c in _cards(col, where, args) if c[2] not in excluded],
         "revlog": [
             [rid, cid, ease, ivl if ivl >= 0 else -ivl / 86400, REVIEW_KINDS[kind]]
             for rid, cid, ease, ivl, kind in col.db.execute(
-                "select id, cid, ease, ivl, type from revlog" + where, *args
+                "select id, cid, ease, ivl, type from revlog" + revlog_where, *filtered_args
             )
         ],
         "deleted": deleted,
-        "decks": _decks(col),
+        "decks": [d for d in _decks(col) if d[0] not in excluded],
         "notetypes": [[m["id"], m["name"]] for m in notetypes],
     }
 

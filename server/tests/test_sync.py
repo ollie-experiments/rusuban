@@ -421,3 +421,67 @@ def test_token_is_generated_once(tmp_path, monkeypatch):
     assert auth.load_tokens() == [token, "second"]
     monkeypatch.setenv("RUSUBAN_TOKEN", "chosen, other")
     assert auth.load_tokens() == ["chosen", "other"]
+
+
+def test_excluded_decks_stay_out(setup):
+    desk, client, _ = setup
+    renal = desk.col.decks.id("Med::Renal")
+    excluded = [renal]
+
+    def mirrored(table="notes", column="id"):
+        with store.open_readonly() as db:
+            return {r[0] for r in db.execute(f"select {column} from {table}")}
+
+    def push_chosen():
+        bookmark = client.get("/sync").json()["bookmark"]
+        payload = export.read(desk.col, bookmark, excluded)
+        response = client.post(
+            "/sync",
+            content=gzip.compress(json.dumps(payload).encode()),
+            headers={"content-type": "application/json", "content-encoding": "gzip"},
+        )
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    def assert_matches_full_export():
+        fresh = export.read(desk.col, None, excluded)
+        for table in ("notes", "cards", "revlog", "decks"):
+            assert mirrored(table) == {row[0] for row in fresh[table]}, table
+
+    push(desk, client)
+    everything = mirrored()
+    result = push_chosen()  # changing the selection sends it all again
+    assert result["full"]
+    assert len(mirrored()) == len(everything) - 1
+    assert renal not in mirrored("decks")
+    assert_matches_full_export()
+
+    moving = desk.add("moving")
+    desk.review()
+    desk.sync()
+    assert not push_chosen()["full"]
+    assert moving.id in mirrored()
+    assert_matches_full_export()
+
+    cards = [c.id for c in moving.cards()]
+    desk.col.set_deck(cards, renal)
+    desk.sync()
+    assert not push_chosen()["full"]
+    assert moving.id not in mirrored()
+    assert not set(cards) & mirrored("revlog", "card_id")
+    assert_matches_full_export()
+
+    desk.col.set_deck(cards, desk.col.decks.id("Brand new"))
+    desk.sync()
+    assert not push_chosen()["full"]
+    assert moving.id in mirrored()
+    assert_matches_full_export()
+
+    result = push_chosen()  # nothing changed
+    assert not result["full"]
+    assert not any(result["counts"]["notes"].values())
+    assert not any(result["counts"]["revlog"].values())
+
+    excluded = []
+    assert push_chosen()["full"]
+    assert mirrored() == everything | {moving.id}

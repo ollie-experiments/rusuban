@@ -12,7 +12,7 @@ from aqt.addons import AddonsDialog, ConfigEditor
 from aqt.qt import QAction, QEventLoop, QInputDialog, QLineEdit, QMenu, qconnect
 from aqt.utils import showInfo, showWarning, tooltip
 
-from . import export
+from . import deck_dialog, export
 
 # ignore any system proxy: the server is on this machine
 _opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -20,6 +20,7 @@ _manual = False
 # keys in mw.pm.profile, which Anki saves separately for each profile
 TOKEN = "rusubanToken"
 LAST_SYNCED = "rusubanLastSynced"
+EXCLUDED = "rusubanExcludedDecks"
 SET_KEY_HINT = "Tools > Rusuban > Set API key"
 
 
@@ -162,9 +163,10 @@ def _sync():
     """
     url, token = _server()
     col = mw.col
+    excluded = mw.pm.profile.get(EXCLUDED, [])
 
     def read():
-        return export.read(col, _request(url, token)["bookmark"])
+        return export.read(col, _request(url, token)["bookmark"], excluded)
 
     # joins Anki's own sync progress window if that's still open
     mw.progress.start(label="Rusuban: checking for changes...", immediate=True)
@@ -222,6 +224,13 @@ def set_api_key():
     mw.pm.save()
 
 
+def select_decks():
+    excluded = deck_dialog.ask(mw, mw.col, mw.pm.profile.get(EXCLUDED, []))
+    if excluded is not None:
+        mw.pm.profile[EXCLUDED] = excluded
+        mw.pm.save()
+
+
 def configure():
     """The same editor as Tools > Add-ons > Config."""
     module = mw.addonManager.addonFromModule(__name__)
@@ -239,11 +248,13 @@ def _setup_menu():
     last.setEnabled(False)
     api_key = QAction("Set API key", mw)
     qconnect(api_key.triggered, set_api_key)
+    decks = QAction("Select decks", mw)
+    qconnect(decks.triggered, select_decks)
     config = QAction("Configure", mw)
     # stop macOS moving an item with this name into the application menu
     config.setMenuRole(QAction.MenuRole.NoRole)
     qconnect(config.triggered, configure)
-    for action in (last, sync, api_key, config):
+    for action in (last, sync, decks, api_key, config):
         menu.addAction(action)
 
     outcome = QAction("", mw)

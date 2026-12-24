@@ -182,7 +182,8 @@ def _bookmark(db):
     meta = dict(db.execute("select key, value from meta"))
     if "usn" not in meta:
         return None
-    return {key: int(meta[key]) for key in ("format", "scm", "usn")}
+    keys = ("format", "scm", "usn", "selection")
+    return {key: int(meta[key]) for key in keys if key in meta}
 
 
 def plain(text):
@@ -213,6 +214,18 @@ def apply(payload):
             raise Conflict
         tables = ("notes", "cards", "revlog")
         before = {t: {r[0] for r in db.execute(f"select id from {t}")} for t in tables}
+        notes = [
+            (nid, mid, tags, plain(front), plain(extra))
+            for nid, mid, tags, front, extra in payload["notes"]
+        ]
+        # A delta may resend notes and reviews as they were, which aren't updates
+        unchanged = dict.fromkeys(tables, 0)
+        if not full:
+            for table, rows in (("notes", notes), ("revlog", payload["revlog"])):
+                query = f"select * from {table} where id = ?"
+                unchanged[table] = sum(
+                    db.execute(query, (row[0],)).fetchone() == tuple(row) for row in rows
+                )
         if full:
             for table in (*tables, "notes_fts", "note_tags", "word_suffixes"):
                 db.execute(f"delete from {table}")
@@ -228,10 +241,6 @@ def apply(payload):
             [(i,) for i in payload["deleted"]["notes"]],
         )
 
-        notes = [
-            (nid, mid, tags, plain(front), plain(extra))
-            for nid, mid, tags, front, extra in payload["notes"]
-        ]
         _upsert(db, "notes", notes)
         db.executemany("delete from notes_fts where rowid = ?", [(n[0],) for n in notes])
         indexed = _index_text(db, [(n[0], n[3], n[4], n[2]) for n in notes])
@@ -256,7 +265,7 @@ def apply(payload):
             sent = {row[0] for row in payload[table]}
             counts[table] = {
                 "added": len(after - before[table]),
-                "updated": len(sent & before[table]),
+                "updated": len(sent & before[table]) - unchanged[table],
                 "deleted": len(before[table] - after),
             }
     return {"full": full, "counts": counts}

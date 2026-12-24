@@ -72,6 +72,10 @@ claude mcp add --transport http rusuban http://127.0.0.1:8787/mcp \
 
 Sync from **Tools → Rusuban → Sync AnkiWeb and Rusuban**, or just sync Anki as usual.
 
+**Tools → Rusuban → Select decks** chooses what each profile syncs. New decks, including
+subdecks of unselected ones, are selected by default. The next sync after a change sends
+everything again, which removes unselected decks from the server.
+
 ## Searching
 
 `search_cards` takes `text` with whole words, `and`, `or`, `not`, brackets, `"phrases"`
