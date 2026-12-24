@@ -20,8 +20,8 @@ ADDON = Path(__file__).parent.parent / "addon"
 
 
 @pytest.fixture
-def addon(monkeypatch):
-    for name in ("aqt", "aqt.qt", "aqt.utils"):
+def addon(monkeypatch, tmp_path):
+    for name in ("aqt", "aqt.addons", "aqt.qt", "aqt.utils"):
         monkeypatch.setitem(sys.modules, name, MagicMock())
     spec = importlib.util.spec_from_file_location(
         "rusuban_addon", ADDON / "__init__.py", submodule_search_locations=[str(ADDON)]
@@ -29,6 +29,7 @@ def addon(monkeypatch):
     module = importlib.util.module_from_spec(spec)
     monkeypatch.setitem(sys.modules, "rusuban_addon", module)
     spec.loader.exec_module(module)
+    monkeypatch.setattr(module, "LAST_SYNCED", tmp_path / "user_files" / "last.json")
     return module
 
 
@@ -74,6 +75,8 @@ def test_hook_uploads_and_reports(addon, tmp_path, monkeypatch):
     assert "full sync complete" in messages[1]
     assert "delta sync complete" in messages[2]
     assert store.profiles() == ["My Profile"]
+    assert addon.last_synced_label("My Profile").startswith("Last synced ")
+    assert addon.last_synced_label("Other") == "Last synced: never"
 
 
 def test_hook_explains_a_stopped_server(addon, monkeypatch):

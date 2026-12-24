@@ -53,7 +53,7 @@ claude mcp add --transport http rusuban http://127.0.0.1:8787/mcp \
   --header "Authorization: Bearer <token>"
 ```
 
-Sync from **Tools → Sync AnkiWeb and Rusuban**, or just sync Anki as usual.
+Sync from **Tools → Rusuban → Sync AnkiWeb and Rusuban**, or just sync Anki as usual.
 
 ## What is stored
 

@@ -6,9 +6,12 @@ import threading
 import urllib.error
 import urllib.parse
 import urllib.request
+from datetime import datetime
+from pathlib import Path
 
 from aqt import gui_hooks, mw
-from aqt.qt import QAction, qconnect
+from aqt.addons import AddonsDialog, ConfigEditor
+from aqt.qt import QAction, QMenu, qconnect
 from aqt.utils import showInfo, tooltip
 
 from . import export
@@ -16,6 +19,8 @@ from . import export
 # ignore any system proxy: the server is on this machine
 _opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 _manual = False
+# Anki keeps user_files when an add-on is updated
+LAST_SYNCED = Path(__file__).parent / "user_files" / "last_synced.json"
 
 
 def _server():
@@ -64,9 +69,36 @@ def _summary(result):
     return "\n".join(lines)
 
 
-def _upload(url, token, payload, manual):
+def _last_synced():
+    """When each profile last reached the server, as timestamps."""
     try:
-        message = _summary(_request(url, token, payload, timeout=60))
+        return json.loads(LAST_SYNCED.read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def _record_sync(profile):
+    LAST_SYNCED.parent.mkdir(exist_ok=True)
+    LAST_SYNCED.write_text(json.dumps(_last_synced() | {profile: datetime.now().timestamp()}))
+
+
+def last_synced_label(profile):
+    timestamp = _last_synced().get(profile)
+    if not timestamp:
+        return "Last synced: never"
+    when = datetime.fromtimestamp(timestamp)
+    time = f"{when.hour % 12 or 12}:{when:%M}{'am' if when.hour < 12 else 'pm'}"
+    if when.date() != datetime.now().date():
+        time = f"{when.day} {when:%b}, {time}"
+    return f"Last synced {time}"
+
+
+def _upload(url, token, payload, profile, manual):
+    try:
+        result = _request(url, token, payload, timeout=60)
+        # recorded here, not on the main thread, so a sync on quit still counts
+        _record_sync(profile)
+        message = _summary(result)
     except Exception as error:
         message = _describe(error)
     try:
@@ -92,7 +124,7 @@ def after_sync():
         _report("Rusuban skipped: the AnkiWeb sync didn't finish.", manual)
         return
     # non-daemon, so quitting Anki waits for the upload
-    threading.Thread(target=_upload, args=(url, token, payload, manual), daemon=False).start()
+    threading.Thread(target=_upload, args=(url, token, payload, mw.pm.name, manual), daemon=False).start()
 
 
 def sync_both():
@@ -104,10 +136,29 @@ def sync_both():
     mw.on_sync_button_clicked()
 
 
+def configure():
+    """The same editor as Tools > Add-ons > Config."""
+    module = mw.addonManager.addonFromModule(__name__)
+    dialog = AddonsDialog(mw.addonManager)
+    ConfigEditor(dialog, module, mw.addonManager.getConfig(module))
+
+
 def _setup_menu():
-    action = QAction("Sync AnkiWeb and Rusuban", mw)
-    qconnect(action.triggered, sync_both)
-    mw.form.menuTools.addAction(action)
+    menu = QMenu("Rusuban", mw)
+    mw.form.menuTools.addMenu(menu)
+
+    sync = QAction("Sync AnkiWeb and Rusuban", mw)
+    qconnect(sync.triggered, sync_both)
+    last = QAction("Last synced: never", mw)
+    last.setEnabled(False)
+    config = QAction("Configure", mw)
+    # stop macOS moving an item with this name into the application menu
+    config.setMenuRole(QAction.MenuRole.NoRole)
+    qconnect(config.triggered, configure)
+    for action in (sync, last, config):
+        menu.addAction(action)
+
+    qconnect(menu.aboutToShow, lambda: last.setText(last_synced_label(mw.pm.name)))
 
 
 gui_hooks.sync_did_finish.append(after_sync)

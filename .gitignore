@@ -4,3 +4,4 @@ __pycache__/
 *.db
 *.db-*
 meta.json
+addon/user_files/
