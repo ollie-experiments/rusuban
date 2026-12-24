@@ -1,6 +1,5 @@
 """Read-only questions an agent can ask of the mirror."""
 
-import sqlite3
 import time
 from contextlib import closing
 
@@ -156,17 +155,3 @@ def review_summary(days=30, deck=None):
             f" from revlog r where {' and '.join(where)} group by day order by day",
             args,
         )
-
-
-def run_sql(sql, limit=200):
-    with closing(store.open_readonly()) as db:
-        # the connection is read-only; also block reaching other files
-        db.set_authorizer(
-            lambda action, *_: sqlite3.SQLITE_DENY
-            if action == sqlite3.SQLITE_ATTACH
-            else sqlite3.SQLITE_OK
-        )
-        deadline = time.monotonic() + 5
-        db.set_progress_handler(lambda: time.monotonic() > deadline, 10_000)
-        cursor = db.execute(sql)
-        return [dict(row) for row in cursor.fetchmany(max(1, min(limit, 1000)))]

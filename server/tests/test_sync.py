@@ -212,10 +212,6 @@ def test_queries(setup):
     assert queries.overview()["notes"] == 2
     [day] = queries.review_summary()
     assert (day["reviews"], day["new_cards"], day["again"]) == (1, 1, 1)
-    with pytest.raises(Exception):
-        queries.run_sql("delete from notes")
-    with pytest.raises(Exception):
-        queries.run_sql("attach ':memory:' as other")
 
 
 def test_field_rules():
@@ -256,17 +252,17 @@ def test_mcp_endpoint(setup):
     names = {tool["name"] for tool in rpc("tools/list", {})["tools"]}
     assert names == {
         "overview", "list_decks", "list_tags", "search_cards",
-        "get_note", "review_summary", "sql",
+        "get_note", "review_summary",
     }
     for name, arguments in [
         ("overview", {}), ("list_decks", {}), ("list_tags", {}),
         ("search_cards", {"text": "first"}),
-        ("review_summary", {"days": 7}), ("sql", {"sql": "select count(*) from cards"}),
+        ("review_summary", {"days": 7}),
     ]:
         result = rpc("tools/call", {"name": name, "arguments": arguments})
         assert not result.get("isError"), (name, result)
-    error = rpc("tools/call", {"name": "sql", "arguments": {"sql": "select nope"}})
-    assert error["isError"] and "no such column" in error["content"][0]["text"]
+    error = rpc("tools/call", {"name": "get_note", "arguments": {"note_id": 0}})
+    assert error["isError"] and "No note with id" in error["content"][0]["text"]
 
 
 @pytest.mark.parametrize("header", ["", "Bearer wrong", "Basic test-token", "test-token"])
@@ -300,7 +296,7 @@ def test_each_key_has_its_own_data(tmp_path, monkeypatch, sync_endpoint):
             headers = {"authorization": f"Bearer {key}", "accept": accept}
             body = {
                 "jsonrpc": "2.0", "id": 1, "method": "tools/call",
-                "params": {"name": "sql", "arguments": {"sql": "select front from notes"}},
+                "params": {"name": "search_cards", "arguments": {}},
             }
             result = client.post("/mcp", json=body, headers=headers).json()["result"]
             text = json.dumps(result)

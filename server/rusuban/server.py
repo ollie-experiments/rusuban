@@ -28,17 +28,6 @@ Cloze notes keep {{c1::...}} markup in `front`. Notes such as image occlusion ha
 Card state is new, learning, review or relearning; `suspended` is separate from state.
 Review ratings: 1 again, 2 hard, 3 good, 4 easy."""
 
-SQL_HELP = """Run one read-only SQLite query. Tables:
-notes(id, notetype_id, tags, front, extra) -- id is creation time in ms; tags space-separated
-cards(id, note_id, deck_id, ord, state, suspended, buried, flag, due_date, new_position,
-      interval_days, reps, lapses, stability, difficulty)
-revlog(id, card_id, rating, interval_days, kind) -- id is review time in ms
-decks(id, name, new_per_day, reviews_per_day, desired_retention) -- name uses ::
-notetypes(id, name)
-notes_fts(front, extra, tags) -- FTS5, rowid = notes.id"""
-
-
-
 def current_commit():
     """Set by the Docker build; a source checkout asks git."""
     if built := os.environ.get("RUSUBAN_COMMIT", "").strip():
@@ -58,7 +47,7 @@ COMMIT = current_commit()
 mcp = MCPServer("rusuban", instructions=INSTRUCTIONS)
 
 
-def tool(function, description, name=None):
+def tool(function, description):
     @functools.wraps(function)
     def explained(*args, **kwargs):
         # other exceptions reach the agent without their message
@@ -67,7 +56,7 @@ def tool(function, description, name=None):
         except (ValueError, sqlite3.Error) as error:
             raise ToolError(str(error)) from error
 
-    mcp.tool(name=name, description=description)(explained)
+    mcp.tool(description=description)(explained)
 
 
 tool(queries.overview, "Totals and how old the data is.")
@@ -80,7 +69,6 @@ tool(
 )
 tool(queries.get_note, "One note with its cards and their review history.")
 tool(queries.review_summary, "Daily reviews, new cards, lapses and retention for recent days.")
-tool(queries.run_sql, SQL_HELP, name="sql")
 
 
 @mcp.custom_route("/ping", methods=["GET"])
