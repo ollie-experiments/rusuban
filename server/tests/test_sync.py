@@ -387,6 +387,7 @@ def test_mcp_endpoint(setup):
     assert {tool["name"] for tool in tools} - read_only == {
         "edit_note", "unsuspend_note", "create_note", "batch_note",
         "update_pending_change", "discard_pending_change", "send_suggestions",
+        "reject_suggestions",
     }
     # without type hints every argument is advertised, and sent, as a string
     schemas = {tool["name"]: tool["inputSchema"]["properties"] for tool in tools}

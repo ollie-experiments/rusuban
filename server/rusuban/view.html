@@ -18,69 +18,76 @@
   --old: light-dark(#8f2d22, #f0a297);
   --new: light-dark(#1d5b34, #93d6ae);
   --sent: light-dark(#eeece6, #262624);
-  --cloze: light-dark(#e3e0d6, #4a4942);
-  --sent-cloze: light-dark(#ffffff, #42413c);
   --off: light-dark(#e9e6dc, #45443f);
   --off-ink: light-dark(#57544d, #b5b2a8);
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; background: transparent; }
-body { color: var(--ink); font: 13px/17px var(--font-sans, system-ui, sans-serif); overflow-wrap: anywhere; }
+body { color: var(--ink); font: 15px/21px var(--font-sans, system-ui, sans-serif); overflow-wrap: anywhere; }
 [hidden] { display: none !important; }
 
-.card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; overflow: hidden; }
-.head { display: flex; align-items: center; gap: 8px; padding: 7px 12px; min-height: 44px; }
+.card { background: var(--card); }
+html:not(.fullscreen) .card { border: 1px solid var(--line); }
+.head { display: flex; align-items: center; gap: 10px; padding: 12px 16px; min-height: 52px; font-weight: 600; }
 .title { flex: 1; }
-button { height: 30px; padding: 0 12px; border: 0; border-radius: 8px; font: 600 12px var(--font-sans, system-ui, sans-serif);
+.counts { display: block; font-size: 13px; font-weight: 400; line-height: 18px; color: var(--muted); }
+button { height: 36px; padding: 0 16px; border: 0; border-radius: 8px; font: 600 14px var(--font-sans, system-ui, sans-serif);
   cursor: pointer; background: var(--accent); color: #fff; flex: none; }
 button:disabled { background: var(--off); color: var(--off-ink); cursor: default; }
-.foot { display: flex; align-items: center; gap: 8px; padding: 7px 12px; border-top: 1px solid var(--line); }
-.error { flex: 1; font-size: 11px; color: var(--old); }
-.note { padding: 10px 12px; font-size: 12px; color: var(--muted); }
+.reject { background: transparent; color: var(--ink); box-shadow: inset 0 0 0 1px var(--line); }
+.foot { display: flex; align-items: center; justify-content: flex-end; gap: 12px; padding: 10px 16px; border-top: 1px solid var(--line); background: var(--card); }
+.error { flex: 1; font-size: 13px; line-height: 18px; color: var(--old); }
+.note { padding: 14px 16px; font-size: 14px; color: var(--muted); }
 
-.row { display: flex; gap: 8px; align-items: flex-start; padding: 7px 12px; border-top: 1px solid var(--line); min-height: 44px; cursor: pointer; }
-.row input { width: 16px; height: 16px; margin: 0; flex: none; accent-color: var(--accent); }
-.body { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1; }
-.meta { display: flex; gap: 6px; font-size: 11px; line-height: 14px; color: var(--muted); }
-.deck { margin-left: auto; text-align: right; }
+.row { display: flex; gap: 12px; align-items: flex-start; padding: 14px 16px; border-top: 1px solid var(--line); cursor: pointer; }
+.row input { width: 20px; height: 20px; margin: 0; flex: none; accent-color: var(--accent); }
+.body { display: flex; flex-direction: column; gap: 6px; min-width: 0; flex: 1; }
+.meta { display: flex; align-items: center; column-gap: 10px; font-size: 13px; line-height: 20px; color: var(--muted); }
+.deck { flex: 1; margin-left: 20px; min-width: 0; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kind { font-size: 15px; line-height: 20px; padding: 1px 8px; background: color-mix(in srgb, currentColor 13%, transparent); border-radius: 6px; }
 .edit b.kind { color: var(--edit); }
 .unsuspend b.kind { color: var(--unsuspend); }
 .create b.kind { color: var(--create); }
-.field { font-size: 11px; line-height: 14px; color: var(--muted); }
-.old { color: var(--old); text-decoration: line-through; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.old :not(sup, .cz) { display: inline; }
+.field { font-size: 13px; line-height: 18px; color: var(--muted); }
+.old { color: var(--old); }
+.html[data-prefix] { position: relative; padding-left: 26px; }
+.html[data-prefix]::before { content: attr(data-prefix); position: absolute; left: 0; font-weight: 600; }
 .new { color: var(--new); }
-.reason { font-size: 11px; line-height: 14px; color: var(--muted); }
 
-.cz { background: var(--cloze); border-radius: 4px; padding: 1px 4px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
-sup { font-size: 9px; line-height: 0; margin-left: 1px; }
-.hint { opacity: .65; font-style: italic; }
+.row { position: relative; }
+/* at the cursor; under the card when opened by keyboard or touch */
+.why { position: absolute; top: var(--y, calc(100% - 4px)); left: var(--x, 48px); z-index: 2; pointer-events: none;
+  width: max-content; max-width: min(360px, calc(100% - 64px));
+  padding: 8px 12px; border-radius: 4px; background: var(--card); color: color-mix(in srgb, var(--ink) 80%, var(--card)); border: 1px solid var(--line); font-size: 13px; line-height: 18px;
+  box-shadow: 0 2px 8px rgb(0 0 0 / .08); visibility: hidden; }
+.row.show .why, .row:has(:focus-visible) .why { visibility: visible; }
+@media (hover: hover) { .row:hover .why { visibility: visible; transition: visibility 0s .3s; } }
+/* touch screens can't hover, so they get a button */
+.info { display: none; height: 24px; padding: 0 4px; margin: -2px 0; background: transparent; color: var(--muted); font-size: 16px; }
+@media (hover: none) { .info { display: inline-block; } }
+.cz { text-decoration: underline 2px; text-decoration-color: color-mix(in srgb, currentColor 45%, transparent); text-underline-offset: 4px; }
+sup { font-size: 11px; line-height: 0; margin-left: 2px; }
 .html p, .html ul, .html ol, .html table { margin: 0; }
-.html ul, .html ol { padding-left: 18px; }
-.html td, .html th { border: 1px solid var(--line); padding: 0 4px; }
+.html ul, .html ol { padding-left: 22px; }
+.html td, .html th { border: 1px solid var(--line); padding: 0 6px; }
 
-.sent { background: var(--sent); font-size: 11px; line-height: 14px; }
-.sent .head { display: block; min-height: 0; padding: 4px 10px; }
-.sent .item { display: grid; grid-template-columns: 48px minmax(0, 1fr); column-gap: 6px; padding: 3px 10px; border-top: 1px solid var(--line); color: var(--muted); }
-.sent .cz { background: var(--sent-cloze); }
-.sent .done { padding: 4px 10px; border-top: 1px solid var(--line); color: var(--create); }
+.sent { background: var(--sent); font-size: 14px; line-height: 20px; }
+.sent .head { min-height: 0; padding: 10px 16px; }
+.sent .item { display: grid; grid-template-columns: 64px minmax(0, 1fr); column-gap: 10px; padding: 8px 16px; border-top: 1px solid var(--line); color: var(--muted); }
+.sent .done { padding: 10px 16px; border-top: 1px solid var(--line); color: var(--create); }
 
-.skeleton { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-top: 1px solid var(--line); }
-.skeleton span { height: 10px; width: 80%; background: var(--off); border-radius: 4px; }
-.skeleton span:first-child { height: 8px; width: 30%; }
+.skeleton { display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; border-top: 1px solid var(--line); }
+.skeleton span { height: 14px; width: 80%; background: var(--off); border-radius: 4px; }
+.skeleton span:first-child { height: 10px; width: 30%; }
 
-/* fullscreen: the header stays put and rows become separate cards */
-.fullscreen .card { border: 0; border-radius: 0; min-height: 100vh; background: transparent; }
-.fullscreen .card.sent { background: var(--sent); }
-.fullscreen .head { position: sticky; top: 0; z-index: 1; background: var(--card); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
-.fullscreen .sent .head { display: flex; background: var(--sent); }
-.fullscreen .head .error { flex-basis: 100%; order: 9; }
-.close { background: transparent; color: var(--muted); font-size: 20px; width: 30px; padding: 0; }
-.list { display: block; }
-.fullscreen .list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; align-items: start; max-width: 920px; margin: 0 auto; padding: 16px; }
-.fullscreen .list .row { border: 1px solid var(--line); border-radius: 10px; background: var(--card); }
-.fullscreen .sent .list { display: block; padding: 8px 0; }
-@media (min-width: 700px) { .fullscreen .list { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* fullscreen: the view fills the panel; the list scrolls between the header and footer */
+.fullscreen, .fullscreen body, .fullscreen #app { height: 100%; }
+.fullscreen body { overflow: hidden; }
+.fullscreen .card { display: flex; flex-direction: column; height: 100%; }
+.fullscreen .head, .fullscreen .foot { flex: none; }
+.fullscreen .list { flex: 1; min-height: 0; overflow: auto; }
+.fullscreen .list > *, .fullscreen .head, .fullscreen .foot { padding-left: max(16px, calc((100% - 720px) / 2)); padding-right: max(16px, calc((100% - 720px) / 2)); }
+.mode { display: flex; align-items: center; gap: 6px; height: 32px; margin-right: -8px; padding: 0 8px; background: transparent; color: var(--muted); }
 </style>
 </head>
 <body>
@@ -99,7 +106,7 @@ const state = {
   items: null,
   batch: null,
   message: null,    // shown instead of the review: an error, or no result
-  status: "open",   // open | sending | sent | replaced
+  status: "open",   // open | sending | sent | rejected | replaced | expired
   sentIds: [],
   failed: false,
   ticked: new Set(),
@@ -156,7 +163,10 @@ function applyContext(changed) {
     document.head.append($("style", { id: "fonts", textContent: styles.css.fonts }));
   }
   if (inset) document.body.style.padding = `${inset.top}px ${inset.right}px ${inset.bottom}px ${inset.left}px`;
-  root.classList.toggle("fullscreen", displayMode === "fullscreen");
+  const full = displayMode === "fullscreen";
+  root.classList.toggle("fullscreen", full);
+  const height = state.context.containerDimensions?.height;
+  root.style.height = full && height ? `${height}px` : "";
   if (changed.displayMode || changed.containerDimensions || changed.theme) {
     decide();
     render();
@@ -185,15 +195,17 @@ function showResult(result) {
 /** The server is the source of truth: a reopened chat replays the original result. */
 async function refresh() {
   if (!state.batch || state.status === "sending") return;
+  if (state.status !== "open") return;
   try {
     apply(await callTool("get_suggestion_status", { batch_id: state.batch }));
-  } catch {
+  } catch (error) {
+    if (error.message?.includes("expired")) apply({ status: "expired" });
     // unknown after a server restart; sending will say so
   }
 }
 
 function apply({ status, sent }) {
-  // never go back to open: sent and replaced are final
+  // never go back to open: sent, rejected and replaced are final
   if (status === "open" || status === state.status) return;
   state.status = status;
   state.sentIds = sent ?? [];
@@ -212,6 +224,9 @@ async function send() {
     }
     state.status = "open";
     apply(now);
+    // close the side panel; the sent list then shows in the chat
+    if (state.status === "sent" && state.context.displayMode === "fullscreen"
+      && state.context.availableDisplayModes?.includes("inline")) setMode("inline");
   } catch {
     state.status = "open";
     state.failed = true;
@@ -219,14 +234,31 @@ async function send() {
   }
 }
 
+async function reject() {
+  if (state.status !== "open") return;
+  state.status = "sending";
+  render();
+  let now = { status: "rejected" };
+  try {
+    now = await callTool("reject_suggestions", { batch_id: state.batch });
+  } catch (error) {
+    console.warn("Couldn't record the rejection", error);
+  }
+  state.status = "open";
+  apply(now);
+  // no message is sent, so the agent isn't prompted to reply
+  if (state.context.displayMode === "fullscreen"
+    && state.context.availableDisplayModes?.includes("inline")) setMode("inline");
+}
+
 // ---------- card text ----------
 
-const KEEP = new Set(["B", "I", "U", "S", "EM", "STRONG", "BR", "DIV", "P", "UL", "OL", "LI", "SUB", "SUP",
+const KEEP = new Set(["BR", "DIV", "P", "UL", "OL", "LI", "SUB", "SUP",
   "CODE", "PRE", "TABLE", "THEAD", "TBODY", "TR", "TD", "TH", "SPAN"]);
 const DROP = new Set(["SCRIPT", "STYLE", "IFRAME", "OBJECT", "TEMPLATE", "SVG", "MATH"]);
 const escape = (text) => text.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]);
 
-/** Field HTML with only plain formatting tags, and no attributes at all. */
+/** Field HTML with only structural tags, and no attributes at all. */
 function sanitise(html) {
   const walk = (node) => [...node.childNodes].map((child) => {
     if (child.nodeType === Node.TEXT_NODE) return escape(child.data.replace(/\[sound:[^\]]*\]/g, ""));
@@ -256,7 +288,7 @@ function clozes(html) {
     if (token === "::") {
       if (top.hint) return token;
       top.hint = true;
-      return ' <span class="hint">';
+      return '<span class="hint">';
     }
     open.pop();
     return `${top.hint ? "</span>" : ""}</span><sup>${top.number}</sup>`;
@@ -264,52 +296,55 @@ function clozes(html) {
   return out + "</span>".repeat(open.length);
 }
 
-const field = (html, className = "") => $("div", { className: `html ${className}`, innerHTML: clozes(sanitise(html)) });
-
-/** Cut the start of the old value so the change is visible on its one line. */
-function clip(before, after) {
-  before.querySelectorAll("br").forEach((br) => br.replaceWith(" "));
-  const a = before.textContent, b = after.textContent;
-  let same = 0;
-  while (same < a.length && a[same] === b[same]) same++;
-  let cut = same - 24;
-  if (cut <= 0) return;
-  const space = a.lastIndexOf(" ", cut);
-  if (space > cut - 16) cut = space + 1;
-  const walker = document.createTreeWalker(before, NodeFilter.SHOW_TEXT);
-  for (let node; (node = walker.nextNode());) {
-    if (cut > node.length) { cut -= node.length; continue; }
-    const range = document.createRange();
-    range.setStart(before, 0);
-    range.setEnd(node, cut);
-    range.deleteContents();
-    before.prepend("…");
-    return;
-  }
+function field(html, className = "") {
+  const node = $("div", { className: `html ${className}`, innerHTML: clozes(sanitise(html)) });
+  node.querySelectorAll(".hint").forEach((hint) => hint.remove());
+  return node;
 }
 
 // ---------- rendering ----------
 
 const LABELS = { edit: "Edit", unsuspend: "Unsuspend", create: "New" };
-const FIELDS = { front: "Front", extra: "Extra", tags: "Tags" };
-const text = (value) => Array.isArray(value) ? escape(value.join(" ")) : value;
+const PREFIXES = { front: "Q:", extra: "A:" };
+const CLOZE = /\{\{c\d+(,\d+)*::/;
 
 /** The note as it will be: for edits, only the fields that change. */
 function values(item, compact) {
-  if (item.action === "unsuspend") return [field(item.front || item.extra)];
-  if (item.action === "create") {
-    return [field(item.front), item.extra ? field(item.extra) : null,
-      !compact && item.tags.length ? $("div", { className: "field", textContent: `Tags: ${item.tags.join(" ")}` }) : null];
+  const front = item.front ?? item.note_front ?? "";
+  const cloze = CLOZE.test(front);
+  // cloze text isn't a question and an answer, so it has no prefix
+  const side = (html, key, className) => {
+    const node = field(html, className);
+    if (!cloze) node.dataset.prefix = PREFIXES[key];
+    return node;
+  };
+  if (item.action !== "edit") {
+    return [side(front || item.extra, front ? "front" : "extra"),
+      front && item.extra && !cloze ? side(item.extra, "extra") : null];
   }
-  const changed = Object.keys(FIELDS).filter((key) => key in item);
-  const labelled = changed.length > 1 || changed[0] !== "front";
+  const changed = Object.keys(PREFIXES).filter((key) => key in item && !(cloze && key === "extra"));
+  // a change that isn't shown (tags, a cloze note's extra) still needs to say which note
+  if (!changed.length) return [side(front, "front")];
   return changed.flatMap((key) => {
-    const after = field(text(item[key]) || "(empty)", compact ? "" : "new");
-    if (compact) return [labelled && key === "tags" ? field(`Tags: ${text(item[key])}`) : after];
-    const before = item.old[key].length ? field(text(item.old[key]), "old") : null;
-    if (before) clip(before, after);
-    return [labelled ? $("div", { className: "field", textContent: FIELDS[key] }) : null, before, after];
+    const after = side(item[key] || "(empty)", key, compact ? "" : "new");
+    if (compact) return [after];
+    return [item.old[key] ? side(item.old[key], key, "old") : null, after];
   });
+}
+
+/** Keep the reason below and right of the mouse until it shows, then leave it there. */
+function followCursor(row, why) {
+  row.addEventListener("pointermove", (event) => {
+    if (event.pointerType !== "mouse" || getComputedStyle(why).visibility === "visible") return;
+    const box = row.getBoundingClientRect();
+    const x = Math.min(event.clientX - box.left + 12, box.width - why.offsetWidth - 8);
+    // above the cursor instead if the frame would cut it off
+    const fits = event.clientY + 18 + why.offsetHeight <= window.innerHeight;
+    const y = event.clientY - box.top + (fits ? 18 : -why.offsetHeight - 8);
+    row.style.setProperty("--x", `${x}px`);
+    row.style.setProperty("--y", `${y}px`);
+  });
+  row.addEventListener("pointerleave", () => row.removeAttribute("style"));
 }
 
 function row(item) {
@@ -318,17 +353,23 @@ function row(item) {
     state.ticked[box.checked ? "add" : "delete"](item.id);
     state.failed = false;
     render();
-    app.querySelector(`[data-item="${item.id}"] input`)?.focus();
+    app.querySelector(`[data-item="${item.id}"] input`)?.focus({ preventScroll: true });
   });
-  const deck = item.deck.split("::").at(-1);
+  let info = null, why = null;
+  if (item.reason) {
+    why = $("span", { className: "why", textContent: item.reason });
+    info = $("button", { className: "info", textContent: "ⓘ", ariaLabel: "Why this change" });
+    info.addEventListener("click", () => info.closest(".row").classList.toggle("show"));
+  }
   const label = $("label", { className: `row ${item.action}` }, box,
     $("div", { className: "body" },
       $("div", { className: "meta" },
         $("b", { className: "kind", textContent: LABELS[item.action] }),
-        $("span", { className: "deck", textContent: deck, title: item.deck })),
-      ...values(item, false).filter(Boolean),
-      state.context.displayMode === "fullscreen" && item.reason
-        ? $("div", { className: "reason", textContent: item.reason }) : null));
+        info,
+        $("span", { className: "deck", textContent: item.deck.split("::").join(" > ") })),
+      ...values(item, false).filter(Boolean)),
+    why);
+  if (why) followCursor(label, why);
   label.dataset.item = item.id;
   return label;
 }
@@ -340,32 +381,59 @@ const setMode = (mode) => request("ui/request-display-mode", { mode })
 function sendControls() {
   const sending = state.status === "sending";
   const button = $("button", {
-    textContent: sending ? "Sending…" : state.failed ? "Try again" : "Send to desktop Anki",
+    textContent: sending ? "Sending…" : state.failed ? "Try again" : `Send ${state.ticked.size} to desktop Anki`,
     disabled: sending || !state.ticked.size,
   });
   button.addEventListener("click", send);
   const error = $("span", { className: "error", textContent: state.failed ? "Couldn't send. Nothing was changed." : "" });
-  return [error, button];
+  if (sending || state.ticked.size) return [error, button];
+  const dismiss = $("button", { className: "reject", textContent: "Reject" });
+  dismiss.addEventListener("click", reject);
+  return [error, dismiss, button];
 }
 
-function header(...extra) {
-  const full = state.context.displayMode === "fullscreen";
-  let close = null;
-  if (full && state.context.availableDisplayModes?.includes("inline")) {
-    close = $("button", { className: "close", textContent: "×", ariaLabel: "Close" });
-    close.addEventListener("click", () => setMode("inline"));
+/** "Suggested changes"; in the chat, while open, with how many there are of each type. */
+function title() {
+  const open = state.status === "open" || state.status === "sending";
+  if (!state.items || !open || state.context.displayMode === "fullscreen") {
+    return $("span", { className: "title", textContent: "Suggested changes" });
   }
-  return $("div", { className: "head" }, close, $("span", { className: "title", textContent: "Suggested changes" }), ...extra);
+  const n = state.items.length;
+  const count = (action) => state.items.filter((item) => item.action === action).length;
+  const types = [["edit", "edit", "edits"], ["unsuspend", "unsuspend", "unsuspends"], ["create", "new", "new"]]
+    .filter(([action]) => count(action))
+    .map(([action, one, many]) => `${count(action)} ${count(action) === 1 ? one : many}`);
+  return $("span", { className: "title", textContent: `${n} suggested change${n === 1 ? "" : "s"}` },
+    $("span", { className: "counts", textContent: types.join(" · ") }));
 }
 
-const reviewCard = (full) => $("div", { className: "card" },
-  full ? header(...sendControls()) : header(),
+const header = (...extra) => $("div", { className: "head" }, title(), ...extra.filter(Boolean));
+
+const ICONS = {
+  Expand: "M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7",
+  Collapse: "M20 10h-6V4M4 14h6v6M14 10l7-7M10 14l-7 7",
+};
+
+/** Expand in the chat, Collapse in the panel. */
+function modeButton() {
+  const { displayMode, availableDisplayModes } = state.context;
+  const [label, mode] = displayMode === "fullscreen" ? ["Collapse", "inline"] : ["Expand", "fullscreen"];
+  if (!availableDisplayModes?.includes(mode)) return null;
+  const button = $("button", { className: "mode" });
+  button.innerHTML = `${label} <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${ICONS[label]}"/></svg>`;
+  button.addEventListener("click", () => setMode(mode));
+  return button;
+}
+
+const reviewCard = () => $("div", { className: "card" },
+  header(modeButton()),
   $("div", { className: "list" }, ...state.items.map(row)),
-  full ? null : $("div", { className: "foot" }, ...sendControls()));
+  $("div", { className: "foot" }, ...sendControls()));
 
 function sentCard() {
   const items = state.items.filter((item) => state.sentIds.includes(item.id));
-  return $("div", { className: "card sent" }, header(),
+  return $("div", { className: "card sent" },
+    header(state.context.displayMode === "fullscreen" ? modeButton() : null),
     $("div", { className: "list" }, ...items.map((item) => $("div", { className: "item" },
       $("b", { textContent: item.action === "unsuspend" ? "Unsusp." : LABELS[item.action] }),
       $("div", {}, ...values(item, true).filter(Boolean))))),
@@ -379,20 +447,28 @@ function view() {
     return $("div", { className: "card" }, header(), bone(), bone(), bone());
   }
   if (state.status === "replaced") {
-    return $("div", { className: "card" }, $("div", { className: "note", textContent: "Replaced by newer suggestions" }));
+    return $("div", { className: "card" }, $("div", { className: "note", textContent: "Outdated by newer suggestions" }));
+  }
+  if (state.status === "expired") {
+    return $("div", { className: "card" }, $("div", { className: "note", textContent: "These suggestions have expired" }));
+  }
+  if (state.status === "rejected") {
+    return $("div", { className: "card" }, $("div", { className: "note", textContent: "Suggestions rejected" }));
   }
   if (state.status === "sent") return sentCard();
-  if (state.context.displayMode === "fullscreen") return reviewCard(true);
+  if (state.context.displayMode === "fullscreen") return reviewCard();
   if (state.launcher) {
     const open = $("button", { textContent: "Review changes" });
     open.addEventListener("click", () => setMode("fullscreen"));
     return $("div", { className: "card" }, header(open));
   }
-  return reviewCard(false);
+  return reviewCard();
 }
 
 function render() {
+  const top = app.querySelector(".list")?.scrollTop;
   app.replaceChildren(view());
+  if (top) app.querySelector(".list")?.scrollTo(0, top);
 }
 
 /** Inline review or launcher? Only on load and on width changes, never while ticking. */
@@ -403,11 +479,11 @@ function decide() {
   state.width = width;
   state.launcher = false;
   if (!availableDisplayModes?.includes("fullscreen")) return;
-  if (state.items.length > 3) {
+  if (state.items.length > 5) {
     state.launcher = true;
     return;
   }
-  app.replaceChildren(reviewCard(false));
+  app.replaceChildren(reviewCard());
   state.launcher = app.offsetHeight > (size?.maxHeight ?? 500);
 }
 
@@ -418,6 +494,9 @@ window.addEventListener("resize", () => {
 });
 window.addEventListener("focus", refresh);
 document.addEventListener("visibilitychange", () => document.hidden || refresh());
+// a newer set elsewhere in the chat doesn't reach this view, so look again when it's in use
+document.documentElement.addEventListener("pointerenter", refresh);
+new IntersectionObserver(([entry]) => entry.isIntersecting && refresh()).observe(app);
 
 async function start() {
   render();

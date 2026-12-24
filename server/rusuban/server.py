@@ -62,6 +62,30 @@ text searches whole words in a note's fields and tags:
 and, or, not are always operators: to search for the word itself, quote it, e.g.
 "does not cross". There are no synonyms or stemming: use or, e.g. kidney or kidneys."""
 
+CLOZE_HELP = (
+    " Keep each cloze deletion short, ideally under 5 words. For a longer one, consider whether"
+    " it is easy to memorise, or would be better split into several deletions or a new card."
+)
+
+SUGGEST_HELP = (
+    "Show the user suggested edits, unsuspensions and new notes, to tick the ones they want."
+    " IMPORTANT: session_id is required. On your first call in a chat, set session_id to exactly"
+    " \"new_session\". The result returns a real session_id: pass that on every later call in"
+    " the same chat, never \"new_session\" again, so that each new set marks the earlier unsent"
+    " ones as out of date (include anything from them that you still want the user to see)."
+    " Never make one up or reuse one from another chat."
+    " Ideal in an interactive chat, and preferred over the direct write tools, which often need"
+    " the user's approval anyway."
+    " Aim for 1 to 5 suggestions. Go beyond that only with good reason, as reviewing many is"
+    " tiring: consider asking the user whether to start with one area of understanding."
+    " Afterwards, don't justify each card: say in a sentence or two what you've done and let the"
+    " user decide."
+    " Takes the same items as batch_note, each with an optional reason: one short sentence,"
+    " shown only when the user hovers over the card. Queues nothing (the Send button is currently"
+    " a demo)."
+)
+
+
 def current_commit():
     """Set by the Docker build; a source checkout asks git."""
     if built := os.environ.get("RUSUBAN_COMMIT", "").strip():
@@ -131,11 +155,7 @@ tool(queries.review_summary, "Daily reviews, new cards, lapses and retention for
 tool(changes.list_pending_changes, "Changes waiting for the user to apply, 100 at a time.")
 tool(
     suggest.suggest_changes,
-    "Show the user suggested edits, unsuspensions and new notes, to tick the ones they want."
-    " Prefer this over the other write tools when the user hasn't asked for a specific change."
-    " Takes the same items as batch_note, each with an optional short reason. Give the"
-    " batch_id of an earlier call as replaces only when this set supersedes it. Queues nothing"
-    " (the Send button is currently a demo).",
+    SUGGEST_HELP + CLOZE_HELP,
     ui={"resourceUri": VIEW_URI},
 )
 # called by the view only, never by the agent
@@ -146,15 +166,21 @@ tool(
     ui={"visibility": ["app"]},
 )
 tool(
+    suggest.reject_suggestions,
+    "Dismiss a batch of suggestions.",
+    read_only=False,
+    ui={"visibility": ["app"]},
+)
+tool(
     suggest.get_suggestion_status,
-    "Whether a batch of suggestions is open, sent or replaced.",
+    "Whether a batch of suggestions is open, sent, rejected or replaced.",
     ui={"visibility": ["app"]},
 )
 tool(
     changes.edit_note,
     "Propose an edit. Each field given replaces the whole field, so start from get_note's HTML"
     " (or the pending value) and keep its markup, images and cloze deletions. tags replaces"
-    " all tags. Editing a note again merges into its pending edit.",
+    " all tags. Editing a note again merges into its pending edit." + CLOZE_HELP,
     read_only=False,
 )
 tool(changes.unsuspend_note, "Propose unsuspending a suspended note, which unsuspends all of its cards.", read_only=False)
@@ -162,18 +188,20 @@ tool(
     changes.create_note,
     "Propose a new note in an existing deck, using an existing note type. front and extra are"
     " HTML (use <br> for line breaks); for cloze types, front holds the {{c1::...}} text."
-    " Search first to avoid duplicates.",
+    " Search first to avoid duplicates." + CLOZE_HELP,
     read_only=False,
 )
 tool(
     changes.batch_note,
     "Propose up to 100 edits, unsuspensions and new notes at once, each with an action of"
-    " edit, unsuspend or create and the same arguments as that tool. All or nothing.",
+    " edit, unsuspend or create and the same arguments as that tool. All or nothing."
+    + CLOZE_HELP,
     read_only=False,
 )
 tool(
     changes.update_pending_change,
-    "Revise a queued edit or new note by its id. Fields given replace the queued values.",
+    "Revise a queued edit or new note by its id. Fields given replace the queued values."
+    + CLOZE_HELP,
     read_only=False,
     destructive=True,
 )

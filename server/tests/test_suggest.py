@@ -8,14 +8,14 @@ from test_changes import note_id, synced  # noqa: F401  (fixtures)
 from test_sync import setup, sync_endpoint  # noqa: F401  (fixtures)
 
 
-def propose(desk, **extra):
+def propose(desk, session_id="new_session"):
     nid = note_id(desk)
     return suggest.suggest_changes(
         [
             suggest.Edit(action="edit", note_id=nid, front="new <b>front</b>", reason="clearer"),
             suggest.Create(action="create", notetype="basic", deck="default", front="made"),
         ],
-        **extra,
+        session_id,
     ).structured_content
 
 
@@ -23,7 +23,8 @@ def test_suggestions_show_current_values_and_queue_nothing(synced):
     desk, _ = synced
     result = propose(desk)
     edit, new = result["items"]
-    assert (edit["old"], edit["deck"], edit["reason"]) == ({"front": "first"}, "Default", "clearer")
+    assert (edit["old"], edit["deck"], edit["note_front"]) == ({"front": "first"}, "Default", "first")
+    assert (edit["reason"], new["reason"]) == ("clearer", None)
     assert (new["notetype"], new["deck"]) == ("Basic", "Default")
     batch = result["batch_id"]
     sent = suggest.send_suggestions(batch, [1])
@@ -33,11 +34,21 @@ def test_suggestions_show_current_values_and_queue_nothing(synced):
     assert changes.list_pending_changes()["total"] == 0
 
 
+def in_session(desk):
+    first = propose(desk)
+    second = propose(desk, session_id=first["session_id"])
+    assert second["session_id"] == first["session_id"]
+    return first["batch_id"], second["batch_id"]
+
+
 def test_replaced_and_bad_sends_are_refused(synced):
     desk, _ = synced
     old = propose(desk)["batch_id"]
-    new = propose(desk, replaces=old)["batch_id"]
+    new = propose(desk)["batch_id"]
+    assert suggest.get_suggestion_status(old) == {"status": "open"}  # another session
+    old, new = in_session(desk)
     assert suggest.get_suggestion_status(old) == {"status": "replaced"}
+    new = propose(desk)["batch_id"]
     for batch, ids, message in [
         (old, [0], "replaced"),
         (new, [], "Choose"),
@@ -49,6 +60,37 @@ def test_replaced_and_bad_sends_are_refused(synced):
     assert suggest.get_suggestion_status(new) == {"status": "open"}
 
 
+def test_rejected_suggestions_cannot_be_sent(synced):
+    desk, _ = synced
+    batch = propose(desk)["batch_id"]
+    assert suggest.reject_suggestions(batch) == {"status": "rejected"}
+    assert suggest.get_suggestion_status(batch) == {"status": "rejected"}
+    with pytest.raises(ValueError, match="rejected"):
+        suggest.send_suggestions(batch, [0])
+
+
+def test_newer_sets_keep_sent_and_rejected_states(synced):
+    desk, _ = synced
+    first = propose(desk)
+    same = {"session_id": first["session_id"]}
+    suggest.reject_suggestions(first["batch_id"])
+    second = propose(desk, **same)["batch_id"]
+    suggest.send_suggestions(second, [0])
+    propose(desk, **same)
+    assert suggest.get_suggestion_status(first["batch_id"]) == {"status": "rejected"}
+    assert suggest.get_suggestion_status(second) == {"status": "sent", "sent": [0]}
+
+
+def test_rejecting_a_forgotten_batch_succeeds(synced):
+    assert suggest.reject_suggestions("gone") == {"status": "rejected"}
+
+
+def test_made_up_sessions_are_refused(synced):
+    desk, _ = synced
+    with pytest.raises(ValueError, match="new_session"):
+        propose(desk, "invented")
+
+
 def test_bad_suggestions_are_refused(synced):
     desk, _ = synced
     nid = note_id(desk)
@@ -57,7 +99,7 @@ def test_bad_suggestions_are_refused(synced):
         (suggest.Unsuspend(action="unsuspend", note_id=nid), "isn't suspended"),
     ]:
         with pytest.raises(ValueError, match=f"Change 1: .*{message}"):
-            suggest.suggest_changes([item])
+            suggest.suggest_changes([item], "new_session")
     assert changes.list_pending_changes()["total"] == 0
 
 
@@ -71,12 +113,12 @@ def test_view_is_served_and_app_tools_are_hidden(synced):
 
     tools = {t["name"]: t for t in rpc("tools/list", {})["tools"]}
     assert tools["suggest_changes"]["_meta"]["ui"] == {"resourceUri": VIEW_URI}
-    for name in ("send_suggestions", "get_suggestion_status"):
+    for name in ("send_suggestions", "reject_suggestions", "get_suggestion_status"):
         assert tools[name]["_meta"]["ui"] == {"visibility": ["app"]}
     [view] = rpc("resources/read", {"uri": VIEW_URI})["contents"]
     assert view["mimeType"] == "text/html;profile=mcp-app"
     assert "ui/initialize" in view["text"]
     result = rpc("tools/call", {"name": "suggest_changes", "arguments": {"changes": [
         {"action": "create", "notetype": "Basic", "deck": "Default", "front": "x"},
-    ]}})
+    ], "session_id": "new_session"}})
     assert result["structuredContent"]["items"][0]["front"] == "x", result

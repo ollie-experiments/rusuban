@@ -132,12 +132,15 @@ The add-on can't apply the queue yet. It is served at:
 `suggest_changes` shows edits, unsuspensions and new notes in an
 [MCP App](https://github.com/modelcontextprotocol/ext-apps), for hosts that support them
 (others get a text summary). It takes the same items as `batch_note`, each with an optional
-`reason`, plus `replaces`, the `batch_id` of a set it supersedes. Tick the changes you want
-and press **Send to desktop Anki**.
+`reason` (shown on hover, or from ⓘ on touch screens), plus a required
+`session_id`: `new_session` on the first call in a chat, then the ID that call returns. A new set marks the session's
+earlier unsent sets as out of date. Tick the changes you want
+and press **Send to desktop Anki**, or
+**Reject** with nothing ticked to dismiss the set.
 
 This is only a demo of the interface: **sending queues nothing**. The view calls two tools
-hidden from the agent, `send_suggestions` and `get_suggestion_status`, which only remember
-in memory what was sent or replaced, until the server restarts.
+hidden from the agent, `send_suggestions`, `reject_suggestions` and `get_suggestion_status`,
+which save what was sent, rejected or outdated with the synced data, for the last 100 sets.
 
 ## What is stored
 

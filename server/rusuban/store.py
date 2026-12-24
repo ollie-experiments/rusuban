@@ -46,6 +46,8 @@ create index if not exists revlog_card on revlog (card_id);
 create table if not exists changes (
     id integer primary key autoincrement, revision integer, kind text, note_id integer,
     data text, base text, created_at real, updated_at real);
+-- sets shown by suggest_changes, so that their views outlive a restart
+create table if not exists suggestions (id text primary key, data text);
 """
 # bump when tables need altering, or those derived from notes rebuilding
 INDEX_VERSION = 2

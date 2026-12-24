@@ -1,18 +1,20 @@
 """Suggested changes, shown in an MCP App for the user to pick from.
 
-A demo of the UI for now: nothing is ever queued. Batches are only kept in memory, so the
-view can show which were sent or replaced, and are forgotten on restart.
+A demo of the UI for now: nothing is ever queued. Batches are saved with the synced data, so
+the view can show which were sent, rejected or replaced, also after a restart.
 """
 
+import json
 import secrets
+from contextlib import contextmanager
 
 from mcp_types import CallToolResult, TextContent
 
 from . import changes as queue, store
 
 MAX_REMEMBERED = 100
+NEW_SESSION = "new_session"
 NOUNS = {"edit": "edit", "unsuspend": "unsuspend", "create": "new note"}
-_batches = {}
 
 
 class _Reason:
@@ -38,19 +40,17 @@ class _Undo(Exception):
     pass
 
 
-def suggest_changes(changes: list[Item], replaces: str | None = None) -> CallToolResult:
+def suggest_changes(changes: list[Item], session_id: str) -> CallToolResult:
     items = _describe(changes)
     batch_id = secrets.token_urlsafe(9)
-    if replaces in _batches and _batches[replaces]["sent"] is None:
-        _batches[replaces]["replaced"] = True
-    _batches[batch_id] = {
-        "account": store.path(),
-        "ids": [item["id"] for item in items],
-        "sent": None,
-        "replaced": False,
-    }
-    while len(_batches) > MAX_REMEMBERED:
-        del _batches[next(iter(_batches))]
+    if session_id == NEW_SESSION:
+        session_id = secrets.token_urlsafe(6)
+    elif not _known_session(session_id):
+        raise ValueError(
+            f"Unknown session_id. Use {NEW_SESSION!r} for the first call in a chat, then the"
+            " session_id it returns."
+        )
+    _remember(batch_id, [item["id"] for item in items], session_id)
 
     counts = []
     for action, noun in NOUNS.items():
@@ -58,41 +58,94 @@ def suggest_changes(changes: list[Item], replaces: str | None = None) -> CallToo
             counts.append(f"{n} {noun}{'s' if n > 1 else ''}")
     lines = [_line(item) for item in items]
     text = "\n".join(
-        [f"{len(items)} suggested: {', '.join(counts)} (batch_id {batch_id}). Nothing is queued."]
+        [
+            f"{len(items)} suggested: {', '.join(counts)}. Nothing is queued.",
+            f"session_id: {session_id} (pass it to later suggest_changes calls in this chat)",
+        ]
         + lines
     )
     return CallToolResult(
         content=[TextContent(type="text", text=text)],
-        structured_content={"batch_id": batch_id, "items": items},
+        structured_content={"batch_id": batch_id, "session_id": session_id, "items": items},
     )
 
 
 def send_suggestions(batch_id: str, item_ids: list[int]):
     """Records the choice for the view; deliberately queues nothing."""
-    batch = _batch(batch_id)
-    if batch["replaced"]:
-        raise ValueError("These suggestions have been replaced")
-    if not item_ids or not set(item_ids) <= set(batch["ids"]):
-        raise ValueError("Choose items from this batch")
-    if batch["sent"] is None:  # a repeat call changes nothing
-        batch["sent"] = [i for i in batch["ids"] if i in item_ids]
-    return _status(batch)
+    with _batch(batch_id) as batch:
+        if batch is None:
+            raise ValueError("These suggestions have expired")
+        if batch["replaced"]:
+            raise ValueError("These suggestions have been replaced")
+        if batch["rejected"]:
+            raise ValueError("These suggestions have been rejected")
+        if not item_ids or not set(item_ids) <= set(batch["ids"]):
+            raise ValueError("Choose items from this batch")
+        if batch["sent"] is None:  # a repeat call changes nothing
+            batch["sent"] = [i for i in batch["ids"] if i in item_ids]
+        return _status(batch)
+
+
+def reject_suggestions(batch_id: str):
+    with _batch(batch_id) as batch:
+        if batch is None:  # forgotten, so there is nothing left to dismiss
+            return {"status": "rejected"}
+        if batch["sent"] is None and not batch["replaced"]:  # otherwise it's already settled
+            batch["rejected"] = True
+        return _status(batch)
 
 
 def get_suggestion_status(batch_id: str):
-    return _status(_batch(batch_id))
+    with _batch(batch_id) as batch:
+        if batch is None:
+            raise ValueError("These suggestions have expired")
+        return _status(batch)
 
 
+def _known_session(session_id):
+    with store.writing() as db:
+        query = "select 1 from suggestions where json_extract(data, '$.session') = ?"
+        return db.execute(query, (session_id,)).fetchone() is not None
+
+
+def _remember(batch_id, ids, session_id):
+    batch = {
+        "session": session_id, "ids": ids, "sent": None, "rejected": False, "replaced": False,
+    }
+    with store.writing() as db:
+        # a new set makes its chat's earlier open ones out of date
+        db.execute(
+            "update suggestions set data = json_set(data, '$.replaced', json('true'))"
+            " where json_extract(data, '$.session') = ?"
+            " and json_extract(data, '$.sent') is null and not json_extract(data, '$.rejected')",
+            (session_id,),
+        )
+        db.execute("insert into suggestions values (?, ?)", (batch_id, json.dumps(batch)))
+        db.execute(
+            "delete from suggestions where rowid not in"
+            " (select rowid from suggestions order by rowid desc limit ?)",
+            (MAX_REMEMBERED,),
+        )
+
+
+@contextmanager
 def _batch(batch_id):
-    batch = _batches.get(batch_id)
-    if batch is None or batch["account"] != store.path():
-        raise ValueError("These suggestions have expired")
-    return batch
+    """A saved batch, or None; changes to it are saved."""
+    with store.writing() as db:
+        row = db.execute("select data from suggestions where id = ?", (batch_id,)).fetchone()
+        batch = json.loads(row["data"]) if row else None
+        yield batch
+        if batch:
+            db.execute(
+                "update suggestions set data = ? where id = ?", (json.dumps(batch), batch_id)
+            )
 
 
 def _status(batch):
     if batch["sent"] is not None:
         return {"status": "sent", "sent": batch["sent"]}
+    if batch["rejected"]:
+        return {"status": "rejected"}
     return {"status": "replaced" if batch["replaced"] else "open"}
 
 
@@ -141,7 +194,7 @@ def _item(db, change):
             old[key] = queue._current(note, key)
     if not old:
         raise ValueError("Same as the note already")
-    return item | {"old": old}
+    return item | {"old": old, "note_front": note["front_html"] or ""}
 
 
 def _line(item):
