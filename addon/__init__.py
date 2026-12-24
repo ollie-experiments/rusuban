@@ -12,7 +12,7 @@ from pathlib import Path
 
 from aqt import gui_hooks, mw
 from aqt.addons import AddonsDialog, ConfigEditor
-from aqt.qt import QAction, QMenu, qconnect
+from aqt.qt import QAction, QEventLoop, QMenu, qconnect
 from aqt.utils import showInfo, showWarning, tooltip
 
 from . import export
@@ -124,6 +124,29 @@ def _upload(url, token, payload, profile, manual):
         pass
 
 
+def _in_background(task):
+    """Run task off the main thread, and wait for it without freezing the window.
+
+    The hook mustn't return early: on quit, Anki closes the collection next.
+    """
+    loop = QEventLoop()
+    done = []
+
+    def on_done(future):
+        done.append(future)
+        loop.quit()
+
+    # joins Anki's own sync progress window if that's still open
+    mw.progress.start(label="Syncing Rusuban...", immediate=True)
+    try:
+        mw.taskman.run_in_background(task, on_done)
+        if not done:
+            loop.exec()
+    finally:
+        mw.progress.finish()
+    return done[0].result()
+
+
 def after_sync():
     global _manual
     manual, _manual = _manual, False
@@ -131,9 +154,12 @@ def after_sync():
         return
     try:
         url, token = _server()
-        bookmark = _request(url, token)["bookmark"]
-        # read on the main thread: Anki may close the collection right after this
-        payload = export.read(mw.col, bookmark)
+        col = mw.col
+
+        def read():
+            return export.read(col, _request(url, token)["bookmark"])
+
+        payload = _in_background(read)
     except Exception as error:
         _fail(_describe(error))
         return

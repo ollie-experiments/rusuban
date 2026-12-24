@@ -5,6 +5,7 @@ import socket
 import sys
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -31,6 +32,13 @@ def addon(monkeypatch, tmp_path):
     spec.loader.exec_module(module)
     monkeypatch.setattr(module, "LAST_SYNCED", tmp_path / "user_files" / "last.json")
     return module
+
+
+def run_now(task, on_done):
+    """Stands in for Anki's task manager, using a real worker thread."""
+    with ThreadPoolExecutor(1) as pool:
+        future = pool.submit(task)
+    on_done(future)
 
 
 def run_hook(addon):
@@ -60,7 +68,8 @@ def test_hook_uploads_and_reports(addon, tmp_path, monkeypatch):
         addonManager=SimpleNamespace(
             getConfig=lambda _: config
         ),
-        taskman=SimpleNamespace(run_on_main=lambda f: f()),
+        taskman=SimpleNamespace(run_on_main=lambda f: f(), run_in_background=run_now),
+        progress=MagicMock(),
     )
     messages = []
     monkeypatch.setattr(addon, "_report", lambda message, manual: messages.append(message))
@@ -85,6 +94,8 @@ def test_hook_explains_a_stopped_server(addon, monkeypatch):
         col=object(),
         pm=SimpleNamespace(name="p"),
         addonManager=SimpleNamespace(getConfig=lambda _: {"server_url": "http://127.0.0.1:1"}),
+        taskman=SimpleNamespace(run_in_background=run_now),
+        progress=MagicMock(),
     )
     messages = []
     monkeypatch.setattr(addon, "_fail", messages.append)
