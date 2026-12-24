@@ -41,11 +41,13 @@ def _stylesheet():
         )
     )
     icons = Path(__file__).parent.as_posix()
+    # white whatever a theme add-on picks, except in night mode, where the text is light
+    field = panel if theme_manager.night_mode else "white"
     return f"""
     QLineEdit, QPushButton {{
         border: 1px solid {border}; border-radius: 6px; min-height: 28px; margin: 0;
     }}
-    QLineEdit {{ padding: 0 8px; background: {panel}; }}
+    QLineEdit {{ padding: 0 8px; background: {field}; }}
     QLineEdit:focus {{ border-color: {accent}; }}
     QPushButton {{ padding: 0 14px; background: {button}; }}
     QPushButton:hover {{ background: {panel}; }}
@@ -54,7 +56,7 @@ def _stylesheet():
         background: {accent}; border-color: {accent}; color: white; font-weight: bold;
     }}
     QPushButton#save:focus {{ border: 2px solid {strong}; }}
-    QTreeWidget {{ border: 1px solid {border}; border-radius: 8px; background: {panel}; }}
+    QTreeWidget {{ border: 1px solid {border}; border-radius: 8px; background: {field}; }}
     QTreeWidget::item {{ height: 30px; }}
     QTreeWidget::indicator {{
         width: 14px; height: 14px; border-radius: 4px; border: 1px solid {strong};
