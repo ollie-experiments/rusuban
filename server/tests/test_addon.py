@@ -41,13 +41,6 @@ def run_now(task, on_done):
     on_done(future)
 
 
-def run_hook(addon):
-    addon.after_sync()
-    for thread in threading.enumerate():
-        if thread is not threading.current_thread() and not thread.daemon:
-            thread.join(10)
-
-
 def test_hook_uploads_and_reports(addon, tmp_path, monkeypatch):
     monkeypatch.setenv("RUSUBAN_DATA_DIR", str(tmp_path / "mirror"))
     monkeypatch.setenv("RUSUBAN_TOKEN", "test-token")
@@ -75,15 +68,19 @@ def test_hook_uploads_and_reports(addon, tmp_path, monkeypatch):
     monkeypatch.setattr(addon, "_report", lambda message, manual: messages.append(message))
     monkeypatch.setattr(addon, "_fail", messages.append)
     try:
-        run_hook(addon)  # no token configured yet
+        addon.after_sync()  # no token configured yet
         config["token"] = "test-token"
-        run_hook(addon)
-        run_hook(addon)
+        addon.after_sync()
+        first = addon.last_result_label("My Profile")
+        addon.after_sync()
     finally:
         server.should_exit = True
     assert "rejected the token" in messages[0]
-    assert "full sync complete" in messages[1]
-    assert "delta sync complete" in messages[2]
+    assert len(messages) == 1  # successful syncs show nothing
+    assert first.startswith("Full sync: ")
+    assert addon.last_result_label("My Profile") == "Delta sync: 0 added, 0 updated, 0 deleted"
+    labels = [c.kwargs["label"] for c in addon.mw.progress.update.call_args_list]
+    assert labels == ["Rusuban: full sync", "Rusuban: delta sync"]
     assert store.profiles() == ["My Profile"]
     assert addon.last_synced_label("My Profile").startswith("Last synced ")
     assert addon.last_synced_label("Other") == "Last synced: never"
@@ -99,5 +96,5 @@ def test_hook_explains_a_stopped_server(addon, monkeypatch):
     )
     messages = []
     monkeypatch.setattr(addon, "_fail", messages.append)
-    run_hook(addon)
+    addon.after_sync()
     assert "isn't running" in messages[0]
