@@ -354,6 +354,11 @@ def test_mcp_endpoint(setup):
         "overview", "list_decks", "list_tags", "search_cards",
         "get_note", "review_summary",
     }
+    # without type hints every argument is advertised, and sent, as a string
+    schemas = {tool["name"]: tool["inputSchema"]["properties"] for tool in tools}
+    assert schemas["review_summary"]["days"]["type"] == "integer"
+    assert schemas["get_note"]["note_id"]["type"] == "integer"
+    assert {"type": "boolean"} in schemas["search_cards"]["suspended"]["anyOf"]
     for name, arguments in [
         ("overview", {}), ("list_decks", {}), ("list_tags", {}),
         ("search_cards", {"text": "first"}),

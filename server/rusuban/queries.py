@@ -72,7 +72,7 @@ def list_decks():
         )
 
 
-def list_tags(prefix=""):
+def list_tags(prefix: str = ""):
     with closing(store.open_readonly()) as db:
         counts = {}
         for row in db.execute(
@@ -92,7 +92,12 @@ def list_tags(prefix=""):
 
 
 def search_cards(
-    text=None, deck=None, tag=None, state=None, suspended=None, order="new_position",
+    text: str | None = None,
+    deck: str | None = None,
+    tag: str | None = None,
+    state: str | None = None,
+    suspended: bool | None = None,
+    order: str = "new_position",
 ):
     order = _choice("order", order, tuple(ORDERS))
     where, args = [], []
@@ -130,7 +135,7 @@ def search_cards(
         return _rows(db, CARD_SELECT + condition + f" order by {ORDERS[order]}, c.id", args)
 
 
-def get_note(note_id):
+def get_note(note_id: int):
     with closing(store.open_readonly()) as db:
         note = db.execute(
             "select n.*, t.name as notetype from notes n"
@@ -152,7 +157,7 @@ def get_note(note_id):
         return dict(note) | {"cards": cards}
 
 
-def review_summary(days=30, deck=None):
+def review_summary(days: int = 30, deck: str | None = None):
     """Per-day review counts. Days roll over at the Anki rollover hour."""
     with closing(store.open_readonly()) as db:
         rollover = int(
