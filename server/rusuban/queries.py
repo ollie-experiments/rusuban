@@ -1,9 +1,10 @@
 """Read-only questions an agent can ask of the mirror."""
 
+import sqlite3
 import time
 from contextlib import closing
 
-from . import search, store
+from . import changes, search, store
 
 # more results than this is an error, so that the agent narrows its search
 MAX_RESULTS = 100
@@ -57,6 +58,7 @@ def overview():
             "minutes_since_sync": round((time.time() - float(meta["synced_at"])) / 60),
             "notes": db.execute("select count(*) from notes").fetchone()[0],
             **dict(totals),
+            "pending_changes": db.execute("select count(*) from changes").fetchone()[0],
         }
 
 
@@ -100,39 +102,91 @@ def search_cards(
     order: str = "new_position",
 ):
     order = _choice("order", order, tuple(ORDERS))
-    where, args = [], []
+    if state:
+        state = _choice("state", state, ("new", "learning", "review", "relearning"))
+    filters = (text, deck, tag, state, suspended)
+    count = "select count(*) from cards c join notes n on n.id = c.note_id"
     with closing(store.open_readonly()) as db:
-        if text and (found := search.condition(db, text)):
-            where.append(found[0])
-            args += found[1]
-        if deck:
-            clause, extra = _deck_filter(db, deck)
-            where.append(clause)
-            args += extra
-        if tag:
-            # ":;" is the first string after every "tag::..." subtag
-            where.append(
-                "n.id in (select note_id from note_tags"
-                " where tag = ? or (tag >= ? and tag < ?))"
-            )
-            wanted = store.fold(tag)
-            args += [wanted, wanted + "::", wanted + ":;"]
-        if state:
-            where.append("c.state = ?")
-            args.append(_choice("state", state, ("new", "learning", "review", "relearning")))
-        if suspended is not None:
-            where.append("c.suspended = ?")
-            args.append(int(suspended))
-        condition = " where " + " and ".join(where) if where else ""
-        total = db.execute(
-            "select count(*) from cards c join notes n on n.id = c.note_id" + condition, args
-        ).fetchone()[0]
-        if total > MAX_RESULTS:
+        queued = changes.pending(db)
+        condition, args = _where(db, *filters)
+        total = db.execute(count + condition, args).fetchone()[0]
+        new_notes = _matching_new(db, queued, filters)
+        if total + len(new_notes) > MAX_RESULTS:
             raise ValueError(
-                f"{total} cards match, more than {MAX_RESULTS}. Make the search narrower:"
-                " add words to text, or filter by deck, tag, state or suspended."
+                f"{total + len(new_notes)} cards match, more than {MAX_RESULTS}."
+                " Make the search narrower: add words to text, or filter by deck, tag,"
+                " state or suspended."
             )
-        return _rows(db, CARD_SELECT + condition + f" order by {ORDERS[order]}, c.id", args)
+        cards = _rows(db, CARD_SELECT + condition + f" order by {ORDERS[order]}, c.id", args)
+    for card in cards:
+        if found := [c for c in queued if c["note_id"] == card["note_id"]]:
+            card["pending"] = found
+    return {"cards": cards, "pending_new_notes": new_notes}
+
+
+def _where(db, text, deck, tag, state, suspended):
+    """The WHERE clause and arguments for search_cards' filters."""
+    where, args = [], []
+    if text and (found := search.condition(db, text)):
+        where.append(found[0])
+        args += found[1]
+    if deck:
+        clause, extra = _deck_filter(db, deck)
+        where.append(clause)
+        args += extra
+    if tag:
+        # ":;" is the first string after every "tag::..." subtag
+        where.append(
+            "n.id in (select note_id from note_tags"
+            " where tag = ? or (tag >= ? and tag < ?))"
+        )
+        wanted = store.fold(tag)
+        args += [wanted, wanted + "::", wanted + ":;"]
+    if state:
+        where.append("c.state = ?")
+        args.append(state)
+    if suspended is not None:
+        where.append("c.suspended = ?")
+        args.append(int(suspended))
+    return " where " + " and ".join(where) if where else "", args
+
+
+def _matching_new(db, queued, filters):
+    """The queued new notes that would match, so agents don't propose them twice.
+
+    They're searched like synced ones, as unsuspended new cards in a scratch database.
+    """
+    created = {c["id"]: c for c in queued if c["kind"] == "create"}
+    if not created:
+        return []
+    with closing(sqlite3.connect(":memory:")) as scratch:
+        scratch.row_factory = sqlite3.Row
+        scratch.executescript(store.FTS_TABLE + ";" + store.SCHEMA)
+        decks = {row["name"]: row["id"] for row in db.execute("select id, name from decks")}
+        scratch.executemany(
+            "insert into decks (id, name) values (?, ?)", [(i, n) for n, i in decks.items()]
+        )
+        notes = []
+        for change_id, change in created.items():
+            data = change["data"]
+            tags = " ".join(data["tags"])
+            front, extra = store.plain(data["front"]), store.plain(data["extra"])
+            notes.append((change_id, front, extra, tags))
+            scratch.execute(
+                "insert into notes (id, tags, front, extra) values (?, ?, ?, ?)",
+                (change_id, tags, front, extra),
+            )
+            scratch.execute(
+                "insert into cards (id, note_id, deck_id, state, suspended)"
+                " values (?, ?, ?, 'new', 0)",
+                (change_id, change_id, decks.get(data["deck"])),
+            )
+        indexed = store._index_text(scratch, notes)
+        store._index_tags(scratch, [(n[0], n[3]) for n in notes])
+        store._index_words(scratch, [row[1:] for row in indexed])
+        condition, args = _where(scratch, *filters)
+        query = "select n.id from cards c join notes n on n.id = c.note_id"
+        return [created[row[0]] for row in scratch.execute(query + condition, args)]
 
 
 def get_note(note_id: int):
@@ -144,6 +198,12 @@ def get_note(note_id: int):
         ).fetchone()
         if note is None:
             raise ValueError(f"No note with id {note_id}")
+        note = dict(note)
+        # the HTML is what an edit replaces; it's unset until the first sync since upgrading
+        for field in ("front", "extra"):
+            html = note.pop(f"{field}_html")
+            if html is not None:
+                note[field] = html
         cards = _rows(db, CARD_SELECT + " where c.note_id = ? order by c.ord", (note_id,))
         for card in cards:
             for key in ("note_id", "tags", "front", "extra"):
@@ -154,7 +214,9 @@ def get_note(note_id: int):
                 " rating, interval_days, kind from revlog where card_id = ? order by id",
                 (card["card_id"],),
             )
-        return dict(note) | {"cards": cards}
+        if queued := changes.pending(db, note_id):
+            note["pending"] = queued
+        return note | {"cards": cards}
 
 
 def review_summary(days: int = 30, deck: str | None = None):

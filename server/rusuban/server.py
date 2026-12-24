@@ -6,6 +6,7 @@ import json
 import os
 import sqlite3
 import subprocess
+from contextlib import closing
 from pathlib import Path
 
 import uvicorn
@@ -18,20 +19,27 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
-from . import auth, queries, store
+from . import auth, changes, queries, store
 
 # the Docker image binds 0.0.0.0; see allowed_hosts() for which requests it answers
 HOST = os.environ.get("RUSUBAN_HOST", "127.0.0.1")
 PORT = int(os.environ.get("RUSUBAN_PORT", 8787))
 
-INSTRUCTIONS = """A read-only mirror of the user's Anki collection, as of their last sync.
+INSTRUCTIONS = """A mirror of the user's Anki collection, as of their last sync.
+Writes are only proposals: they are queued for the user to apply, and notes don't change until
+then. Reads list queued changes under `pending`; check them before proposing more, and revise or
+discard one rather than proposing it again.
 Cloze notes keep {{c1::...}} markup in `front`. Notes such as image occlusion have no text.
 Card state is new, learning, review or relearning; `suspended` is separate from state.
 Review ratings: 1 again, 2 hard, 3 good, 4 easy."""
 
 SEARCH_HELP = """Find cards by text, deck (with subdecks), tag (with subtags), state or
 suspension. All matching ignores case. order: new_position, lapses, difficulty, due or newest.
-Fails if more than 100 cards match, so search narrowly.
+Fails if more than 100 cards match, so search narrowly. pending_new_notes holds queued notes
+that would match; text is matched against existing notes as they are now, not queued edits.
+
+Avoid filtering by subdeck: relevant cards filed elsewhere won't be surfaced. A text search
+is more comprehensive.
 
 text searches whole words in a note's fields and tags:
   heart failure       both words (same as: heart and failure)
@@ -63,7 +71,7 @@ COMMIT = current_commit()
 mcp = MCPServer("rusuban", instructions=INSTRUCTIONS)
 
 
-def tool(function, description):
+def tool(function, description, read_only=True, destructive=False):
     @functools.wraps(function)
     def explained(*args, **kwargs):
         # other exceptions reach the agent without their message
@@ -72,8 +80,13 @@ def tool(function, description):
         except (ValueError, sqlite3.Error) as error:
             raise ToolError(str(error)) from error
 
-    # lets clients group these as read-only, so they can all be allowed at once
-    annotations = ToolAnnotations(read_only_hint=True)
+    if read_only:
+        # lets clients group these as read-only, so they can all be allowed at once
+        annotations = ToolAnnotations(read_only_hint=True)
+    else:
+        annotations = ToolAnnotations(
+            read_only_hint=False, destructive_hint=destructive, open_world_hint=False
+        )
     mcp.tool(description=description, annotations=annotations)(explained)
 
 
@@ -88,8 +101,46 @@ tool(
     queries.search_cards,
     SEARCH_HELP,
 )
-tool(queries.get_note, "One note with its cards and their review history.")
+tool(
+    queries.get_note,
+    "One note, with its fields as HTML, its cards and their review history, and any"
+    " queued changes.",
+)
 tool(queries.review_summary, "Daily reviews, new cards, lapses and retention for recent days.")
+tool(changes.list_pending_changes, "Changes waiting for the user to apply, 100 at a time.")
+tool(
+    changes.edit_note,
+    "Propose an edit. Each field given replaces the whole field, so start from get_note's HTML"
+    " (or the pending value) and keep its markup, images and cloze deletions. tags replaces"
+    " all tags. Editing a note again merges into its pending edit.",
+    read_only=False,
+)
+tool(changes.unsuspend_note, "Propose unsuspending all of a note's cards.", read_only=False)
+tool(
+    changes.create_note,
+    "Propose a new note in an existing deck, using an existing note type. front and extra are"
+    " HTML (use <br> for line breaks); for cloze types, front holds the {{c1::...}} text."
+    " Search first to avoid duplicates.",
+    read_only=False,
+)
+tool(
+    changes.batch_note,
+    "Propose up to 100 edits, unsuspensions and new notes at once, each with an action of"
+    " edit, unsuspend or create and the same arguments as that tool. All or nothing.",
+    read_only=False,
+)
+tool(
+    changes.update_pending_change,
+    "Revise a queued edit or new note by its id. Fields given replace the queued values.",
+    read_only=False,
+    destructive=True,
+)
+tool(
+    changes.discard_pending_change,
+    "Withdraw a queued change by its id.",
+    read_only=False,
+    destructive=True,
+)
 
 
 @mcp.custom_route("/ping", methods=["GET"])
@@ -103,11 +154,46 @@ async def get_bookmark(request: Request):
     return JSONResponse({"bookmark": found})
 
 
-@mcp.custom_route("/sync", methods=["POST"])
-async def post_changes(request: Request):
-    # requiring JSON means web pages can't post here without a CORS preflight
+def not_json(request):
+    """Requiring JSON means web pages can't post here without a CORS preflight."""
     if request.headers.get("content-type") != "application/json":
         return JSONResponse({"error": "expected JSON"}, status_code=415)
+    return None
+
+
+@mcp.custom_route("/changes", methods=["GET"])
+async def get_changes(request: Request):
+    def work():
+        if not store.path().exists():
+            return []
+        with closing(store.open_readonly()) as db:
+            return changes.pending(db)
+
+    return JSONResponse({"changes": await run_in_threadpool(work)})
+
+
+@mcp.custom_route("/changes/resolve", methods=["POST"])
+async def resolve_changes(request: Request):
+    if refused := not_json(request):
+        return refused
+    body = await request.body()
+
+    def work():
+        sent = json.loads(body)
+        return changes.resolve(sent.get("applied", []), sent.get("rejected", []))
+
+    try:
+        return JSONResponse(await run_in_threadpool(work))
+    except ValueError as error:
+        return JSONResponse({"error": str(error)}, status_code=400)
+    except KeyError as error:
+        return JSONResponse({"error": f"missing {error}"}, status_code=400)
+
+
+@mcp.custom_route("/sync", methods=["POST"])
+async def post_changes(request: Request):
+    if refused := not_json(request):
+        return refused
     body = await request.body()
 
     def work():

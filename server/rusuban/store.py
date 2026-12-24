@@ -18,7 +18,8 @@ FTS_TABLE = """create virtual table if not exists notes_fts using fts5(
 SCHEMA = """
 create table if not exists meta (key text primary key, value text);
 create table if not exists notes (
-    id integer primary key, notetype_id integer, tags text, front text, extra text);
+    id integer primary key, notetype_id integer, tags text, front text, extra text,
+    front_html text, extra_html text);
 create table if not exists cards (
     id integer primary key, note_id integer, deck_id integer, ord integer,
     state text, suspended integer, buried integer, flag integer,
@@ -41,9 +42,13 @@ create table if not exists word_suffixes (
 create index if not exists cards_note on cards (note_id);
 create index if not exists cards_deck on cards (deck_id);
 create index if not exists revlog_card on revlog (card_id);
+-- proposals from agents, waiting for the user; syncing never touches them
+create table if not exists changes (
+    id integer primary key autoincrement, revision integer, kind text, note_id integer,
+    data text, base text, created_at real, updated_at real);
 """
-# bump when the tables derived from notes need rebuilding
-INDEX_VERSION = 1
+# bump when tables need altering, or those derived from notes rebuilding
+INDEX_VERSION = 2
 # suffix lookups need at least this many characters, and skip junk such as base64
 SUFFIX_MIN, WORD_MAX = 3, 100
 
@@ -92,8 +97,19 @@ def _open():
     return db
 
 
+@contextmanager
+def writing():
+    """One write transaction on synced data."""
+    if not path().exists():
+        raise ValueError("Nothing has been synced with this API key yet.")
+    with closing(_open()) as db, db:
+        db.row_factory = sqlite3.Row
+        db.execute("begin immediate")
+        yield db
+
+
 def upgrade():
-    """Build indexes missing from data synced by an older version."""
+    """Bring data synced by an older version up to date."""
     if path().exists():
         _open().close()
 
@@ -110,6 +126,12 @@ def _upgrade(db):
         db.execute("begin immediate")
         if _version(db) < INDEX_VERSION:
             rebuilt = True
+            columns = {row[1] for row in db.execute("pragma table_info(notes)")}
+            if "front_html" not in columns:
+                db.execute("alter table notes add column front_html text")
+                db.execute("alter table notes add column extra_html text")
+                # without a bookmark, the next sync sends everything, HTML included
+                db.execute("delete from meta where key = 'usn'")
             notes = db.execute("select id, tags, front, extra from notes").fetchall()
             db.execute("drop table notes_fts")
             db.execute(FTS_TABLE)
@@ -215,7 +237,7 @@ def apply(payload):
         tables = ("notes", "cards", "revlog")
         before = {t: {r[0] for r in db.execute(f"select id from {t}")} for t in tables}
         notes = [
-            (nid, mid, tags, plain(front), plain(extra))
+            (nid, mid, tags, plain(front), plain(extra), front, extra)
             for nid, mid, tags, front, extra in payload["notes"]
         ]
         # A delta may resend notes and reviews as they were, which aren't updates

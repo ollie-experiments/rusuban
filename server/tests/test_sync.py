@@ -109,7 +109,7 @@ def assert_mirrors(desk):
             assert mirrored == sorted(map(tuple, fresh[table])), table
         notes = sorted(tuple(r) for r in db.execute("select * from notes"))
     assert notes == sorted(
-        (i, m, t, store.plain(f), store.plain(e)) for i, m, t, f, e in fresh["notes"]
+        (i, m, t, store.plain(f), store.plain(e), f, e) for i, m, t, f, e in fresh["notes"]
     )
 
 
@@ -205,7 +205,7 @@ def test_queries(setup):
     desk.review(1)
     desk.sync()
     push(desk, client)
-    [card] = queries.search_cards(text="furosemide", deck="Med")
+    [card] = queries.search_cards(text="furosemide", deck="Med")["cards"]
     assert card["front"] == "{{c1::furosemide::drug}} is a loop diuretic"
     assert card["extra"] == "extra"
     assert queries.get_note(card["note_id"])["notetype"] == "Cloze"
@@ -228,7 +228,7 @@ def searchable(setup):
 
 def found(text=None, **filters):
     """The first word of each matching note."""
-    return sorted(c["front"].split()[0] for c in queries.search_cards(text, **filters))
+    return sorted(c["front"].split()[0] for c in queries.search_cards(text, **filters)["cards"])
 
 
 @pytest.mark.parametrize("text, expected", [
@@ -348,11 +348,14 @@ def test_mcp_endpoint(setup):
         return response.json()["result"]
 
     tools = rpc("tools/list", {})["tools"]
-    assert all(tool["annotations"]["readOnlyHint"] for tool in tools)
-    names = {tool["name"] for tool in tools}
-    assert names == {
+    read_only = {t["name"] for t in tools if t["annotations"]["readOnlyHint"]}
+    assert read_only == {
         "overview", "list_decks", "list_tags", "search_cards",
-        "get_note", "review_summary",
+        "get_note", "review_summary", "list_pending_changes",
+    }
+    assert {tool["name"] for tool in tools} - read_only == {
+        "edit_note", "unsuspend_note", "create_note", "batch_note",
+        "update_pending_change", "discard_pending_change",
     }
     # without type hints every argument is advertised, and sent, as a string
     schemas = {tool["name"]: tool["inputSchema"]["properties"] for tool in tools}
@@ -366,6 +369,22 @@ def test_mcp_endpoint(setup):
     ]:
         result = rpc("tools/call", {"name": name, "arguments": arguments})
         assert not result.get("isError"), (name, result)
+    note_id = desk.col.find_notes("first")[0]
+    for name, arguments in [
+        ("edit_note", {"note_id": note_id, "front": "new", "tags": ["a"]}),
+        ("create_note", {"notetype": "basic", "deck": "default", "front": "made"}),
+        ("batch_note", {"changes": [
+            {"action": "edit", "note_id": note_id, "extra": "more"},
+            {"action": "create", "notetype": "Basic", "deck": "Default", "front": "two"},
+        ]}),
+        ("update_pending_change", {"change_id": 2, "front": "remade"}),
+        ("discard_pending_change", {"change_id": 3}),
+        ("list_pending_changes", {}),
+    ]:
+        result = rpc("tools/call", {"name": name, "arguments": arguments})
+        assert not result.get("isError"), (name, result)
+    error = rpc("tools/call", {"name": "unsuspend_note", "arguments": {"note_id": note_id}})
+    assert error["isError"] and "no suspended cards" in error["content"][0]["text"]
     error = rpc("tools/call", {"name": "get_note", "arguments": {"note_id": 0}})
     assert error["isError"] and "No note with id" in error["content"][0]["text"]
 

@@ -1,6 +1,6 @@
 # Rusuban
 
-A local, read-only copy of your Anki collection that agents can query over MCP.
+A local copy of your Anki collection that agents can query over MCP, and propose changes to.
 
 After each AnkiWeb sync, the add-on in `addon/` sends what changed to a server on
 `127.0.0.1`. If the server isn't running, the next sync catches up.
@@ -85,15 +85,34 @@ quote them to search for the word. All matching ignores case.
 Searches and tag lists with more than 100 results fail, asking the agent
 to narrow them.
 
+## Proposing changes
+
+Agents can edit a note's text and tags, unsuspend it, or create one (`edit_note`,
+`unsuspend_note`, `create_note`, or several at once with `batch_note`). These are only
+queued: your AnkiWeb collection stays the source of truth, and the server's copy changes
+only by syncing. `get_note` and `search_cards` show what is queued alongside the current
+note, and agents can revise it (`update_pending_change`) or withdraw it
+(`discard_pending_change`). Repeated edits of a note merge into one.
+
+The add-on can't apply the queue yet. It is served at:
+
+- `GET /changes`: each change's `id`, `revision`, `kind`, `note_id`, `data` (proposed
+  values), `base` (values when first proposed) and `stale` (the note has changed since).
+- `POST /changes/resolve` with `{"applied": [...], "rejected": [...]}`. Each entry is
+  `{"id", "revision"}`; applied ones also echo `data`, and applied new notes give their
+  `note_id`. If an agent revised a change after it was fetched, a rejection is ignored and
+  an application keeps the revision as a further edit.
+
 ## What is stored
 
-- Notes: tags and two text fields. `Text` + `Extra`/`Back Extra`, `Front` + `Back`,
+- Notes: tags and two text fields, as HTML and as plain text for searching. `Text` + `Extra`/`Back Extra`, `Front` + `Back`,
   `FrontText` + `BackText` or `Simplified` + `Meaning`. Other note types (such as
   image occlusion) are stored without text.
 - Cards: deck, state, suspended, buried, flag, due date or new position, interval,
   reps, lapses, FSRS stability and difficulty.
 - Review log: time, rating, interval and type.
 - Deck names, daily limits and desired retention; note type names.
+- Queued changes.
 
 No media. One database per API key, named from a hash of the key, in
 `~/Library/Application Support/Rusuban` (`RUSUBAN_DATA_DIR` to change). `RUSUBAN_PORT` changes the port; also set
@@ -105,6 +124,8 @@ The server saves a bookmark (`usn`, `scm`) with the data. The add-on reads it an
 sends rows with a newer `usn` plus deletions. It sends everything if there is no
 bookmark or the collection's schema time changed. It sends nothing while any local
 change hasn't reached AnkiWeb.
+
+Data synced by a version that didn't keep HTML is sent again in full on the next sync.
 
 ## Tests
 
