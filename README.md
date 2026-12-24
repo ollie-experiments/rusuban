@@ -10,7 +10,7 @@ After each AnkiWeb sync, the add-on in `addon/` sends what changed to a server o
 Start the server (its Python needs SQLite 3.43 or later):
 
 ```bash
-uv run --project server rusuban
+make run            # or: make run PORT=9000
 ```
 
 Or run the Docker image instead. Publish the port on localhost only, as traffic is
@@ -24,6 +24,24 @@ To reach the server through a tunnel or reverse proxy, name its hostname in
 `RUSUBAN_ALLOWED_HOSTS` (comma-separated), for example with
 `-e RUSUBAN_ALLOWED_HOSTS=rusuban.example.com`. Other hostnames get
 `Invalid host header`. Use `https://` only, or the token travels unencrypted.
+
+`make dev` starts the server with a temporary
+[Cloudflare tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/do-more-with-tunnels/trycloudflare/),
+which needs `cloudflared` and no allowed hostname. It prints a new `trycloudflare.com` URL
+each time; add `/mcp` for the MCP endpoint. Anyone with the URL can reach the server, so
+only your token protects your data.
+
+For a fixed URL, you need a domain on your Cloudflare account. Create a tunnel once,
+replacing the example hostname:
+
+```bash
+cloudflared tunnel login
+cloudflared tunnel create rusuban
+cloudflared tunnel route dns rusuban rusuban.example.com
+```
+
+Then `make dev TUNNEL=rusuban` serves `https://rusuban.example.com/mcp`, or set `TUNNEL`
+in the `Makefile` to make it the default.
 
 Every request except `/ping` must send an API key as `Authorization: Bearer <key>`. Each
 key has its own data, so give every Anki profile its own key. On first launch the server
@@ -40,11 +58,13 @@ With Docker:
 docker exec <container> cat /data/token
 ```
 
-To add a key for another profile, append a line to that file and restart the server:
+To add a key for another profile, print a new one and restart the server:
 
 ```bash
-openssl rand -base64 32 >> "$HOME/Library/Application Support/Rusuban/token"
+make new_token
 ```
+
+With Docker, use `docker exec <container> rusuban new-token`.
 
 To choose the keys yourself, set `RUSUBAN_TOKEN` (comma-separated), which replaces the
 file. Replacing a key starts a new, empty mirror, filled by the next sync.
@@ -58,7 +78,7 @@ curl http://127.0.0.1:8787/ping
 Install the add-on, then restart Anki:
 
 ```bash
-ln -s "$PWD/addon" "$HOME/Library/Application Support/Anki2/addons21/rusuban"
+make install_addon
 ```
 
 In each Anki profile, open **Tools → Rusuban → Configure** and paste that profile's key.
@@ -142,7 +162,7 @@ Data synced by a version that didn't keep HTML is sent again in full on the next
 ## Tests
 
 ```bash
-cd server && uv run pytest
+make test
 ```
 
 They use Anki's own sync server on localhost, never AnkiWeb.

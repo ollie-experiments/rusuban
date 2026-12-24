@@ -7,6 +7,7 @@ import json
 import os
 import sqlite3
 import subprocess
+import sys
 from contextlib import closing
 from pathlib import Path
 
@@ -261,13 +262,28 @@ def create_app():
     return app
 
 
+def new_token():
+    if os.environ.get("RUSUBAN_TOKEN", "").strip():
+        sys.exit("RUSUBAN_TOKEN is set, which replaces the token file: add the key to it instead")
+    # only the key goes to stdout, so it can be piped
+    print(auth.add_token())
+    print(f"Saved to {auth.token_path()}. Restart the server to use it.", file=sys.stderr)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="rusuban", description="Run the Rusuban MCP server.")
     parser.add_argument(
         "-p", "--port", type=int, default=PORT,
         help="port to listen on (default: RUSUBAN_PORT, or 8787)",
     )
-    port = parser.parse_args(argv).port
+    parser.add_argument(
+        "command", nargs="?", choices=["new-token"],
+        help="new-token: add an API key, print it and exit",
+    )
+    args = parser.parse_args(argv)
+    if args.command == "new-token":
+        return new_token()
+    port = args.port
     app = create_app()
     source = "RUSUBAN_TOKEN" if os.environ.get("RUSUBAN_TOKEN", "").strip() else auth.token_path()
     print(f"Rusuban MCP server: http://{HOST}:{port}/mcp\nAPI keys from {source}", flush=True)

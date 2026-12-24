@@ -13,8 +13,8 @@ from anki.collection import Collection
 from starlette.testclient import TestClient
 
 import export
-from rusuban import auth, queries, store
-from rusuban.server import create_app
+from rusuban import auth, changes, queries, store
+from rusuban.server import create_app, main
 
 
 @pytest.fixture(scope="session")
@@ -505,3 +505,18 @@ def test_excluded_decks_stay_out(setup):
     excluded = []
     assert push_chosen()["full"]
     assert mirrored() == everything | {moving.id}
+
+
+def test_new_token_is_added_to_the_file(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("RUSUBAN_DATA_DIR", str(tmp_path / "mirror"))
+    monkeypatch.delenv("RUSUBAN_TOKEN", raising=False)
+    main(["new-token"])
+    first = capsys.readouterr().out.strip()
+    auth.token_path().write_text(first)  # no trailing newline
+    main(["new-token"])
+    second = capsys.readouterr().out.strip()
+    assert auth.load_tokens() == [first, second] and first != second
+    assert auth.token_path().stat().st_mode & 0o777 == 0o600
+    monkeypatch.setenv("RUSUBAN_TOKEN", "chosen")
+    with pytest.raises(SystemExit, match="RUSUBAN_TOKEN is set"):
+        main(["new-token"])

@@ -22,14 +22,24 @@ def load_tokens():
     path = token_path()
     if path.exists() and (saved := _split(path.read_text().splitlines())):
         return saved
+    token = add_token()
+    print(f"Generated API token: {token}\nSaved to {path}", flush=True)
+    return [token]
+
+
+def add_token():
+    """Append a new key to the token file and return it."""
+    path = token_path()
     token = secrets.token_urlsafe(32)
     path.parent.mkdir(parents=True, exist_ok=True)
     # restrict the file before the token goes into it
     path.touch(mode=0o600)
     path.chmod(0o600)
-    path.write_text(token + "\n")
-    print(f"Generated API token: {token}\nSaved to {path}", flush=True)
-    return [token]
+    saved = path.read_text()
+    if saved and not saved.endswith("\n"):
+        saved += "\n"
+    path.write_text(saved + token + "\n")
+    return token
 
 
 def _split(values):
