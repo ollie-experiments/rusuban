@@ -19,3 +19,6 @@ build-backend = "hatchling.build"
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["addon"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["server/rusuban"]
