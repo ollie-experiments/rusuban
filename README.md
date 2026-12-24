@@ -13,6 +13,13 @@ Start the server:
 uv run rusuban
 ```
 
+Or run the Docker image instead. Publish the port on localhost only, as there is
+no authentication:
+
+```bash
+docker run -d -p 127.0.0.1:8787:8787 -v rusuban:/data ghcr.io/ollie-experiments/rusuban
+```
+
 Install the add-on, then restart Anki:
 
 ```bash

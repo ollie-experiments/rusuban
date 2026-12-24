@@ -16,7 +16,8 @@ from starlette.responses import JSONResponse
 
 from . import queries, store
 
-HOST = "127.0.0.1"
+# the Docker image binds 0.0.0.0; requests must still be addressed to localhost
+HOST = os.environ.get("RUSUBAN_HOST", "127.0.0.1")
 PORT = int(os.environ.get("RUSUBAN_PORT", 8787))
 
 INSTRUCTIONS = """A read-only mirror of the user's Anki collection, as of their last sync.
