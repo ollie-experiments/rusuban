@@ -7,7 +7,7 @@ After each AnkiWeb sync, the add-on in `addon/` sends what changed to a server o
 
 ## Setup
 
-Start the server:
+Start the server (its Python needs SQLite 3.43 or later):
 
 ```bash
 uv run --project server rusuban
@@ -71,6 +71,15 @@ claude mcp add --transport http rusuban http://127.0.0.1:8787/mcp \
 ```
 
 Sync from **Tools → Rusuban → Sync AnkiWeb and Rusuban**, or just sync Anki as usual.
+
+## Searching
+
+`search_cards` takes `text` with whole words, `and`, `or`, `not`, brackets, `"phrases"`
+and `furo*`, `*mide` or `*osem*` (3 characters or more). Operators work in any case;
+quote them to search for the word. All matching ignores case.
+
+Searches and tag lists with more than 100 results fail, asking the agent
+to narrow them.
 
 ## What is stored
 

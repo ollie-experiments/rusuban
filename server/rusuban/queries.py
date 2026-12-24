@@ -3,7 +3,10 @@
 import time
 from contextlib import closing
 
-from . import store
+from . import search, store
+
+# more results than this is an error, so that the agent narrows its search
+MAX_RESULTS = 100
 
 CARD_SELECT = """
 select c.id as card_id, c.note_id, d.name as deck, c.state, c.suspended, c.flag,
@@ -24,16 +27,21 @@ def _rows(db, sql, args=()):
     return [dict(row) for row in db.execute(sql, args)]
 
 
-def _like(text):
-    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+def _choice(name, value, choices):
+    if value.lower() not in choices:
+        raise ValueError(f"Unknown {name} {value!r}. Use one of: {', '.join(choices)}")
+    return value.lower()
 
 
-def _deck_filter(deck):
-    """Matches a deck and all of its subdecks."""
-    return (
-        "c.deck_id in (select id from decks where name = ? or name like ? escape '\\')",
-        [deck, _like(deck) + "::%"],
-    )
+def _deck_filter(db, deck):
+    """Matches a deck and all of its subdecks, ignoring case."""
+    wanted = store.fold(deck)
+    ids = [
+        row["id"]
+        for row in db.execute("select id, name from decks")
+        if (name := store.fold(row["name"])) == wanted or name.startswith(wanted + "::")
+    ]
+    return f"c.deck_id in ({','.join('?' * len(ids))})", ids
 
 
 def overview():
@@ -64,7 +72,7 @@ def list_decks():
         )
 
 
-def list_tags(prefix="", limit=100):
+def list_tags(prefix=""):
     with closing(store.open_readonly()) as db:
         counts = {}
         for row in db.execute(
@@ -72,40 +80,54 @@ def list_tags(prefix="", limit=100):
             " from cards c join notes n on n.id = c.note_id group by n.id"
         ):
             for tag in row["tags"].split():
-                if tag.lower().startswith(prefix.lower()):
+                if store.fold(tag).startswith(store.fold(prefix)):
                     entry = counts.setdefault(tag, {"tag": tag, "cards": 0, "suspended": 0})
                     entry["cards"] += row["cards"]
                     entry["suspended"] += row["suspended"]
-        return sorted(counts.values(), key=lambda e: -e["cards"])[:limit]
+        if len(counts) > MAX_RESULTS:
+            raise ValueError(
+                f"{len(counts)} tags match, more than {MAX_RESULTS}. Give a longer prefix."
+            )
+        return sorted(counts.values(), key=lambda e: -e["cards"])
 
 
 def search_cards(
-    text=None, deck=None, tag=None, state=None, suspended=None,
-    order="new_position", limit=30,
+    text=None, deck=None, tag=None, state=None, suspended=None, order="new_position",
 ):
+    order = _choice("order", order, tuple(ORDERS))
     where, args = [], []
-    if text:
-        # quote each word so punctuation isn't read as FTS syntax
-        query = " ".join('"' + word.replace('"', '""') + '"' for word in text.split())
-        where.append("n.id in (select rowid from notes_fts where notes_fts match ?)")
-        args.append(query)
-    if deck:
-        clause, extra = _deck_filter(deck)
-        where.append(clause)
-        args += extra
-    if tag:
-        where.append("(' ' || n.tags || ' ' like ? escape '\\' or ' ' || n.tags like ? escape '\\')")
-        args += [f"% {_like(tag)} %", f"% {_like(tag)}::%"]
-    if state:
-        where.append("c.state = ?")
-        args.append(state)
-    if suspended is not None:
-        where.append("c.suspended = ?")
-        args.append(int(suspended))
-    sql = CARD_SELECT + (" where " + " and ".join(where) if where else "")
-    sql += f" order by {ORDERS[order]}, c.id limit ?"
     with closing(store.open_readonly()) as db:
-        return _rows(db, sql, [*args, max(1, min(limit, 200))])
+        if text and (found := search.condition(db, text)):
+            where.append(found[0])
+            args += found[1]
+        if deck:
+            clause, extra = _deck_filter(db, deck)
+            where.append(clause)
+            args += extra
+        if tag:
+            # ":;" is the first string after every "tag::..." subtag
+            where.append(
+                "n.id in (select note_id from note_tags"
+                " where tag = ? or (tag >= ? and tag < ?))"
+            )
+            wanted = store.fold(tag)
+            args += [wanted, wanted + "::", wanted + ":;"]
+        if state:
+            where.append("c.state = ?")
+            args.append(_choice("state", state, ("new", "learning", "review", "relearning")))
+        if suspended is not None:
+            where.append("c.suspended = ?")
+            args.append(int(suspended))
+        condition = " where " + " and ".join(where) if where else ""
+        total = db.execute(
+            "select count(*) from cards c join notes n on n.id = c.note_id" + condition, args
+        ).fetchone()[0]
+        if total > MAX_RESULTS:
+            raise ValueError(
+                f"{total} cards match, more than {MAX_RESULTS}. Make the search narrower:"
+                " add words to text, or filter by deck, tag, state or suspended."
+            )
+        return _rows(db, CARD_SELECT + condition + f" order by {ORDERS[order]}, c.id", args)
 
 
 def get_note(note_id):
@@ -140,7 +162,7 @@ def review_summary(days=30, deck=None):
         first = f"date('now', 'localtime', '-{rollover} hours', ?)"
         where, args = [f"{day} >= {first}", "r.rating > 0"], [f"-{max(days, 1) - 1} days"]
         if deck:
-            clause, extra = _deck_filter(deck)
+            clause, extra = _deck_filter(db, deck)
             where.append(f"r.card_id in (select c.id from cards c where {clause})")
             args += extra
         return _rows(

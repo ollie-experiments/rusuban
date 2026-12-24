@@ -214,6 +214,104 @@ def test_queries(setup):
     assert (day["reviews"], day["new_cards"], day["again"]) == (1, 1, 1)
 
 
+@pytest.fixture
+def searchable(setup):
+    desk, client, _ = setup
+    desk.add("Torsemide is a loop diuretic", "for heart failure", "Med::Renal::Drugs")
+    note = desk.add("Adrenal crisis does not wait", "give hydrocortisone", "Med::Endo")
+    note.tags = ["Endo::Adrenal"]
+    desk.col.update_note(note)
+    desk.sync()
+    push(desk, client)
+    return desk, client
+
+
+def found(text=None, **filters):
+    """The first word of each matching note."""
+    return sorted(c["front"].split()[0] for c in queries.search_cards(text, **filters))
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("loop diuretic", ["Torsemide", "{{c1::furosemide::drug}}"]),
+    ("LOOP AND Diuretic", ["Torsemide", "{{c1::furosemide::drug}}"]),
+    ("torsemide or adrenal", ["Adrenal", "Torsemide"]),
+    ("loop NOT torsemide", ["{{c1::furosemide::drug}}"]),
+    ("not loop", ["Adrenal", "first"]),
+    ("(torsemide or adrenal) heart", ["Torsemide"]),
+    ('"heart failure"', ["Torsemide"]),
+    ('"failure heart"', []),
+    ('"heart fail"*', ["Torsemide"]),
+    ('"not"', ["Adrenal"]),
+    ("TORS*", ["Torsemide"]),
+    ("*Mide", ["Torsemide", "{{c1::furosemide::drug}}"]),
+    ("*osem*", ["{{c1::furosemide::drug}}"]),
+    ("*ren*", ["Adrenal"]),
+    ("*zzz", []),
+    ("not *zzz", ["Adrenal", "Torsemide", "first", "{{c1::furosemide::drug}}"]),
+    ("renal", []),
+    ("   ", ["Adrenal", "Torsemide", "first", "{{c1::furosemide::drug}}"]),
+])
+def test_text_search(searchable, text, expected):
+    assert found(text) == expected
+
+
+@pytest.mark.parametrize("text", [
+    "fu*", "*de", "*de*", "a*cd", '*"loop diuretic"', '"open', "(loop", "loop)",
+    "loop and", "or loop", "not", "->", "*",
+])
+def test_bad_searches_are_explained(searchable, text):
+    with pytest.raises(ValueError):
+        found(text)
+
+
+def test_filters_ignore_case(searchable):
+    assert found(deck="med::RENAL") == ["Torsemide", "{{c1::furosemide::drug}}"]
+    assert found(deck="med::ren") == []
+    assert found(tag="endo") == found(tag="ENDO::adrenal") == ["Adrenal"]
+    assert found(tag="end") == []
+    assert len(found(state="New", order="Newest")) == 4
+    assert queries.list_tags("endo")[0]["tag"] == "Endo::Adrenal"
+    for bad in ({"state": "old"}, {"order": "random"}):
+        with pytest.raises(ValueError, match="Use one of"):
+            found(**bad)
+
+
+def test_search_index_follows_edits(searchable):
+    desk, client = searchable
+    note = desk.col.get_note(desk.col.find_notes("Torsemide")[0])
+    note.fields[0] = "Bumetanide"
+    note.tags = ["edited"]
+    desk.col.update_note(note)
+    desk.sync()
+    assert not push(desk, client)["full"]
+    assert found("*tanide") == found(tag="edited") == ["Bumetanide"]
+    assert found("*orsem*") == []
+
+
+def test_old_data_is_indexed_on_startup(searchable):
+    with store._open() as db:
+        db.execute("delete from word_suffixes")
+        db.execute("delete from note_tags")
+        db.execute("drop table notes_fts")  # as before: an index with its own copy
+        db.execute("create virtual table notes_fts using fts5(front, extra, tags)")
+        db.execute("pragma user_version = 0")
+    store.upgrade()
+    assert found("*semide", tag=None) == ["Torsemide", "{{c1::furosemide::drug}}"]
+    assert found(tag="endo") == ["Adrenal"]
+
+
+def test_too_many_results_are_refused(setup):
+    desk, client, _ = setup
+    for number in range(3000):
+        desk.add(f"card{number}ending")
+    desk.sync()
+    push(desk, client)
+    for text, total in ((None, 3002), ("*ending", 3000)):
+        with pytest.raises(ValueError, match=f"^{total} cards match"):
+            found(text)
+    assert found("card7ending") == ["card7ending"]
+
+
 def test_field_rules():
     assert export.extract(["Text", "Extra", "OME"], ["t", "e", "o"]) == ("t", "e")
     assert export.extract(["Key", "Simplified", "Meaning"], ["k", "s", "m"]) == ("s", "m")

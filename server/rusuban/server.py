@@ -28,6 +28,21 @@ Cloze notes keep {{c1::...}} markup in `front`. Notes such as image occlusion ha
 Card state is new, learning, review or relearning; `suspended` is separate from state.
 Review ratings: 1 again, 2 hard, 3 good, 4 easy."""
 
+SEARCH_HELP = """Find cards by text, deck (with subdecks), tag (with subtags), state or
+suspension. All matching ignores case. order: new_position, lapses, difficulty, due or newest.
+Fails if more than 100 cards match, so search narrowly.
+
+text searches whole words in a note's fields and tags:
+  heart failure       both words (same as: heart and failure)
+  heart or renal      either
+  renal not adrenal   exclude
+  (heart or renal) failure
+  "heart failure"     exact phrase
+  furo*  *mide  *osem*   starts with, ends with, contains (3 characters or more)
+  "heart fail"*       phrase whose last word is partial
+and, or, not are always operators: to search for the word itself, quote it, e.g.
+"does not cross". There are no synonyms or stemming: use or, e.g. kidney or kidneys."""
+
 def current_commit():
     """Set by the Docker build; a source checkout asks git."""
     if built := os.environ.get("RUSUBAN_COMMIT", "").strip():
@@ -61,11 +76,14 @@ def tool(function, description):
 
 tool(queries.overview, "Totals and how old the data is.")
 tool(queries.list_decks, "Every deck with its daily limits and card counts (excluding subdecks).")
-tool(queries.list_tags, "Tags with card and suspended counts, optionally filtered by prefix.")
+tool(
+    queries.list_tags,
+    "Tags with card and suspended counts, optionally filtered by prefix (any case)."
+    " Fails if more than 100 tags match.",
+)
 tool(
     queries.search_cards,
-    "Find cards by text, deck (with subdecks), tag (with subtags), state or suspension."
-    " order: new_position, lapses, difficulty, due or newest.",
+    SEARCH_HELP,
 )
 tool(queries.get_note, "One note with its cards and their review history.")
 tool(queries.review_summary, "Daily reviews, new cards, lapses and retention for recent days.")
@@ -106,13 +124,17 @@ def allowed_hosts():
 
 
 def create_app():
+    tokens = auth.load_tokens()
+    for token in tokens:
+        with store.account_for(token):
+            store.upgrade()
     app = mcp.streamable_http_app(
         stateless_http=True,
         json_response=True,
         # the SDK's own check only knows localhost; TrustedHostMiddleware covers it
         transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
     )
-    app.add_middleware(auth.RequireToken, tokens=auth.load_tokens())
+    app.add_middleware(auth.RequireToken, tokens=tokens)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=allowed_hosts())
     return app
 
