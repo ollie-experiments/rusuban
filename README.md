@@ -126,7 +126,7 @@ The add-on can't apply the queue yet, only count it (see [Pending count](#pendin
 It is served at:
 
 - `GET /changes`: each change's `id`, `revision`, `kind`, `note_id`, `data` (proposed
-  values), `base` (values when first proposed), `title` (or null) and `stale` (the note has changed since).
+  values), `base` (values when first proposed), `title` (or null), `reason` (from `suggest_changes`, or null) and `stale` (the note has changed since).
 - `POST /changes/resolve` with `{"applied": [...], "rejected": [...]}`. Each entry is
   `{"id", "revision"}`; applied ones also echo `data`, and applied new notes give their
   `note_id`. If an agent revised a change after it was fetched, a rejection is ignored and

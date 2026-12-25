@@ -187,3 +187,13 @@ def test_sending_is_all_or_nothing_if_a_note_is_gone(synced):
         suggest.send_suggestions(batch, [0, 1])
     assert changes.list_pending_changes()["total"] == 0
     assert suggest.get_suggestion_status(batch) == {"status": "open"}
+
+
+def test_sending_keeps_reasons(synced):
+    desk, _ = synced
+    nid = note_id(desk)
+    edit = suggest.Edit(action="edit", note_id=nid, front="new front", reason="clearer")
+    sent = suggest.suggest_changes([edit], suggest.NEW_SESSION).structured_content
+    suggest.send_suggestions(sent["batch_id"], [0])
+    (queued,) = changes.list_pending_changes()["changes"]
+    assert (queued["reason"], queued["revision"]) == ("clearer", 1)

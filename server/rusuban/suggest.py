@@ -59,7 +59,11 @@ def suggest_changes(
         )
     # what to queue if sent, and the text the user was shown it replacing
     proposed = [
-        {"change": change.model_dump(exclude={"reason"}), "old": item.get("old", {})}
+        {
+            "change": change.model_dump(exclude={"reason"}),
+            "old": item.get("old", {}),
+            "reason": change.reason,
+        }
         for change, item in zip(changes, items)
     ]
     _remember(batch_id, proposed, title, session_id)
@@ -100,9 +104,14 @@ def send_suggestions(batch_id: str, item_ids: list[int]):
                 raise ValueError("These suggestions have expired")
             batch["sent"] = [i for i in batch["ids"] if i in item_ids]
             for number in batch["sent"]:
-                result = _queue(db, **batch["changes"][number])
-                if batch["title"] and "id" in result:
+                proposed = batch["changes"][number]
+                result = _queue(db, proposed["change"], proposed["old"])
+                if "id" not in result:  # the note already matches, so nothing was queued
+                    continue
+                if batch["title"]:
                     queue._retitle(db, result, batch["title"])
+                if reason := proposed.get("reason"):  # absent from sets saved before reasons
+                    queue._explain(db, result, reason)
         return _status(batch)
 
 
