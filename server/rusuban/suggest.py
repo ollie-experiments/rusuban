@@ -123,19 +123,19 @@ def get_suggestion_status(batch_id: str):
 
 
 def _queue(db, change, old):
-    """Queue one suggestion, unless the text it was shown replacing has since changed."""
+    """Queue one suggestion, even if the note has changed since it was shown.
+
+    An edit keeps the text the user saw as its base, so the conflict is left to be resolved
+    when the change is applied.
+    """
     action = change.pop("action")
     if action == "create":
         return queue._create(db, **change)
     note_id = change.pop("note_id")
-    if action == "suspend":
-        return queue._suspend(db, note_id)
-    if action == "unsuspend":
-        return queue._unsuspend(db, note_id)
-    note = queue._note(db, note_id)
-    if any(queue._current(note, key) not in (value, change[key]) for key, value in old.items()):
-        raise ValueError(f"Note {note_id} has changed since this was suggested")
-    return queue._edit(db, note_id, change)
+    if action in queue.SUSPENSION:
+        queue._note(db, note_id)  # a deleted note has nothing to queue against
+        return queue._set_suspension(db, action, note_id)
+    return queue._edit(db, note_id, change, seen=old)
 
 
 def _known_session(session_id):

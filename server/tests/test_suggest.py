@@ -156,19 +156,34 @@ def test_sending_queues_edits_and_suspensions_under_the_title(synced):
     assert queued[0]["base"] == {"front": "first"}
 
 
-def test_sending_is_all_or_nothing_if_a_note_has_changed(synced):
+def test_changed_notes_are_queued_as_stale(synced):
+    desk, client = synced
+    nid = note_id(desk)
+    edit = suggest.Edit(action="edit", note_id=nid, front="x")
+    suspend = suggest.Suspend(action="suspend", note_id=nid)
+    batch = suggest.suggest_changes([edit, suspend], "new_session").structured_content["batch_id"]
+    note = desk.col.get_note(nid)
+    note["Front"] = "rewritten"
+    desk.col.update_note(note)
+    desk.col.sched.suspend_cards(note.card_ids())
+    desk.sync()
+    push(desk, client)
+    assert suggest.send_suggestions(batch, [0, 1])["status"] == "sent"
+    queued = changes.list_pending_changes()["changes"]
+    assert [c["kind"] for c in queued] == ["edit", "suspend"]
+    assert (queued[0]["base"], queued[0]["stale"]) == ({"front": "first"}, True)
+
+
+def test_sending_is_all_or_nothing_if_a_note_is_gone(synced):
     desk, client = synced
     nid = note_id(desk)
     create = suggest.Create(action="create", notetype="Basic", deck="Default", front="made")
     edit = suggest.Edit(action="edit", note_id=nid, front="x")
     batch = suggest.suggest_changes([create, edit], "new_session").structured_content["batch_id"]
-    note = desk.col.get_note(nid)
-    note["Front"] = "rewritten"
-    desk.col.update_note(note)
+    desk.col.remove_notes([nid])
     desk.sync()
     push(desk, client)
-    with pytest.raises(ValueError, match="has changed"):
+    with pytest.raises(ValueError, match="No note"):
         suggest.send_suggestions(batch, [0, 1])
     assert changes.list_pending_changes()["total"] == 0
     assert suggest.get_suggestion_status(batch) == {"status": "open"}
-    assert suggest.send_suggestions(batch, [0])["status"] == "sent"

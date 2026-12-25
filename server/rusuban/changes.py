@@ -188,7 +188,8 @@ def _rebase(db, change, done):
     _save(db, change | {"kind": "edit", "note_id": note_id}, data, base)
 
 
-def _edit(db, note_id, sent):
+def _edit(db, note_id, sent, seen=None):
+    """seen holds the values the proposal was made against, if not the note's current ones."""
     sent = {key: value for key, value in sent.items() if value is not None}
     if not sent:
         raise ValueError("Give at least one of front or extra")
@@ -201,7 +202,7 @@ def _edit(db, note_id, sent):
     data = dict(change["data"]) if change else {}
     base = dict(change["base"]) if change else {}
     for key, value in sent.items():
-        base.setdefault(key, _current(note, key))
+        base.setdefault(key, (seen or {}).get(key, _current(note, key)))
         if value == base[key]:
             data.pop(key, None)
             del base[key]

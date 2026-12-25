@@ -146,8 +146,10 @@ and press **Send to desktop Anki**, or
 **Reject** with nothing ticked to dismiss the set.
 
 Nothing is queued until you send it. The ticked changes then join the queue above, under the
-set's title. They are queued all together or not at all: if one can't be, for example because
-the note has changed since it was suggested, the view says why, and you can untick it.
+set's title, even if a note has changed since it was suggested. An edit's `base` is the text you
+were shown, so such a change is marked `stale`, to be resolved when it is applied. Changes are
+queued all together or not at all: if one can't be, for example because its note has been
+deleted, the view says why, and you can untick it.
 
 The view calls three tools hidden from the agent: `send_suggestions`, `reject_suggestions`
 and `get_suggestion_status`. The last 100 sets are saved with the synced data, so the view
