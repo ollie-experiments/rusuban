@@ -118,8 +118,8 @@ only by syncing. `get_notes` and `search_notes` show what is queued alongside th
 note, and agents can revise it (`update_pending_change`) or withdraw it
 (`discard_pending_change`). Repeated edits of a note merge into one.
 
-`batch_note` and `suggest_changes` take an optional `title` for the set, which agents are asked
-to give for more than 3 changes. Queued changes keep the title of the last titled batch that
+`batch_note` and `suggest_changes` take an optional `title` of 1 to 3 words for the set,
+which agents are asked to give for more than 3 changes. Queued changes keep the title of the last titled batch that
 touched them.
 
 The add-on can't apply the queue yet, only count it (see [Pending count](#pending-count)).

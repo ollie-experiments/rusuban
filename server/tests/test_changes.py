@@ -223,3 +223,12 @@ def test_wait_answers_when_the_queue_changes(synced, monkeypatch):
     assert wait(added["version"])["version"] != added["version"]  # a revision counts
     changes.discard_pending_change(queued["id"])
     assert wait(added["version"]) == empty
+
+
+def test_long_titles_are_refused(synced):
+    desk, _ = synced
+    suspend = changes.Suspend(action="suspend", note_id=note_id(desk))
+    with pytest.raises(ValueError, match="1 to 3 words"):
+        changes.batch_note([suspend], "one two three four")
+    assert changes.list_pending_changes()["total"] == 0
+    assert changes.batch_note([suspend], " one  two three ")[0]["title"] == "one two three"

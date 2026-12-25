@@ -80,8 +80,8 @@ CLOZE_HELP = (
 )
 
 TITLE_HELP = (
-    " title: a short phrase saying what the changes have in common, e.g. \"Split long renal"
-    " clozes\". Strongly encouraged: always give one for more than 3 changes."
+    " title: 1 to 3 words saying what the changes have in common, e.g. \"Split renal clozes\";"
+    " 4 or more words are rejected. Strongly encouraged: always give one for more than 3 changes."
 )
 
 SUGGEST_HELP = (

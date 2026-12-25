@@ -142,6 +142,8 @@ def test_title_reaches_the_view(synced):
     create = suggest.Create(action="create", notetype="basic", deck="default", front="made")
     result = suggest.suggest_changes([create], "new_session", " Renal ")
     assert result.structured_content["title"] == "Renal"
+    with pytest.raises(ValueError, match="1 to 3 words"):
+        suggest.suggest_changes([create], "new_session", "one two three four")
 
 
 def test_sending_queues_edits_and_suspensions_under_the_title(synced):
