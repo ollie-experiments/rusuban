@@ -14,6 +14,7 @@ from . import store
 
 MAX_BATCH = 100
 MAX_LISTED = 100
+MAX_TITLE_WORDS = 3
 # fields of an edit, and the column each one is compared against
 COLUMNS = {"front": "front_html", "extra": "extra_html"}
 # changes that only suspend or unsuspend a note, each with its opposite
@@ -79,6 +80,7 @@ def create_note(notetype: str, deck: str, front: str, extra: str = ""):
 def batch_note(changes: list[Item], title: str | None = None):
     if not 0 < len(changes) <= MAX_BATCH:
         raise ValueError(f"Send between 1 and {MAX_BATCH} changes")
+    title = clean_title(title)
     results = []
     with store.writing() as db:
         for number, item in enumerate(changes, 1):
@@ -94,12 +96,20 @@ def batch_note(changes: list[Item], title: str | None = None):
                     results.append(_create(db, **values))
             except ValueError as error:
                 raise ValueError(f"Change {number}: {error}. Nothing was queued.") from error
-        if title and title.strip():
+        if title:
             for result in results:
                 # an edit that matches the note already queues nothing, so has no id
                 if "id" in result:
-                    _retitle(db, result, title.strip())
+                    _retitle(db, result, title)
     return results
+
+
+def clean_title(title):
+    """A trimmed batch title, or None if blank."""
+    words = (title or "").split()
+    if len(words) > MAX_TITLE_WORDS:
+        raise ValueError(f"title must be 1 to {MAX_TITLE_WORDS} words, not {len(words)}")
+    return " ".join(words) or None
 
 
 def list_pending_changes(note_id: int | None = None, offset: int = 0):

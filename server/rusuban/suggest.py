@@ -48,7 +48,7 @@ def suggest_changes(
     changes: list[Item], session_id: str, title: str | None = None
 ) -> CallToolResult:
     items = _describe(changes)
-    title = (title or "").strip() or None
+    title = queue.clean_title(title)
     batch_id = secrets.token_urlsafe(9)
     if session_id == NEW_SESSION:
         session_id = secrets.token_urlsafe(6)

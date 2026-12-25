@@ -203,3 +203,12 @@ def test_old_queue_gains_a_title(synced):
         db.execute("pragma user_version = 4")
     store.upgrade()
     assert changes.edit_note(note_id(desk), front="x")["title"] is None
+
+
+def test_long_titles_are_refused(synced):
+    desk, _ = synced
+    suspend = changes.Suspend(action="suspend", note_id=note_id(desk))
+    with pytest.raises(ValueError, match="1 to 3 words"):
+        changes.batch_note([suspend], "one two three four")
+    assert changes.list_pending_changes()["total"] == 0
+    assert changes.batch_note([suspend], " one  two three ")[0]["title"] == "one two three"
