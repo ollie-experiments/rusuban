@@ -14,7 +14,7 @@ import pytest
 import uvicorn
 from anki.collection import Collection
 
-from rusuban import store
+from rusuban import changes, server as rusuban_server, store
 from rusuban.server import create_app
 
 ADDON = Path(__file__).parents[2] / "addon"
@@ -89,6 +89,54 @@ def test_hook_uploads_and_reports(addon, tmp_path, monkeypatch):
     assert addon.last_synced_label().startswith("Last synced ")
     addon.mw.pm.profile = {}  # another profile
     assert addon.last_synced_label() == "Last synced: never"
+
+
+def wait_until(condition):
+    deadline = time.monotonic() + 10
+    while not condition():
+        assert time.monotonic() < deadline
+        time.sleep(0.02)
+
+
+def test_listener_keeps_the_pending_count(addon, tmp_path, monkeypatch):
+    monkeypatch.setenv("RUSUBAN_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("RUSUBAN_TOKEN", "test-token")
+    monkeypatch.setattr(rusuban_server, "WAIT_SECONDS", 1)
+    monkeypatch.setattr(rusuban_server, "WAIT_INTERVAL", 0.05)
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    server = uvicorn.Server(uvicorn.Config(create_app(), port=port, log_level="error"))
+    threading.Thread(target=server.run, daemon=True).start()
+    wait_until(lambda: server.started)
+    with store.account_for("test-token"):
+        store.apply({
+            "full": True, "bookmark": {"usn": 0, "scm": 0}, "rollover": 4, "notes": [],
+            "cards": [], "revlog": [], "decks": [[1, "Default", 0, 0, None]],
+            "notetypes": [[1, "Basic"]], "deleted": {"cards": [], "notes": []},
+        })
+
+    config = {"server_url": f"http://127.0.0.1:{port}"}
+    addon.mw = SimpleNamespace(
+        pm=SimpleNamespace(profile={addon.TOKEN: "test-token"}),
+        addonManager=SimpleNamespace(getConfig=lambda _: config),
+        taskman=SimpleNamespace(run_on_main=lambda f: f()),
+        toolbar=MagicMock(),
+    )
+    try:
+        addon.start_listening()
+        with store.account_for("test-token"):
+            queued = changes.create_note("Basic", "Default", "made")
+        wait_until(lambda: addon._pending == 1)
+        links = []
+        addon._add_toolbar_link(links, MagicMock())
+        assert len(links) == 1
+        with store.account_for("test-token"):
+            changes.discard_pending_change(queued["id"])
+        wait_until(lambda: addon._pending == 0)
+    finally:
+        addon.stop_listening()
+        server.should_exit = True
 
 
 def test_hook_explains_a_stopped_server(addon, monkeypatch):

@@ -1,13 +1,17 @@
 """MCP server for agents, plus the sync endpoint the Anki add-on uses."""
 
 import argparse
+import asyncio
 import functools
 import gzip
+import hashlib
 import json
 import os
 import sqlite3
 import subprocess
 import sys
+import threading
+import time
 from contextlib import closing
 from pathlib import Path
 
@@ -26,6 +30,10 @@ from . import auth, changes, queries, store, suggest
 # the Docker image binds 0.0.0.0; see allowed_hosts() for which requests it answers
 HOST = os.environ.get("RUSUBAN_HOST", "127.0.0.1")
 PORT = int(os.environ.get("RUSUBAN_PORT", 8787))
+# how long /changes/wait holds a request (under proxies' timeouts), and how often it looks
+WAIT_SECONDS, WAIT_INTERVAL = 25, 1
+# set on Ctrl+C or SIGTERM, so held requests are answered rather than cancelled
+STOPPING = threading.Event()
 
 INSTRUCTIONS = """A mirror of the user's Anki collection, as of their last sync.
 Writes are only proposals: they are queued for the user to apply, and notes don't change until
@@ -92,8 +100,8 @@ SUGGEST_HELP = (
     " Afterwards, don't justify each card: say in a sentence or two what you've done and let the"
     " user decide."
     " Takes the same items as batch_note, each with an optional reason: one short sentence,"
-    " shown only when the user hovers over the card. Queues nothing (the Send button is currently"
-    " a demo)."
+    " shown only when the user hovers over the card. Nothing is queued until the user sends"
+    " the ones they ticked."
 )
 
 
@@ -175,7 +183,7 @@ tool(
 # called by the view only, never by the agent
 tool(
     suggest.send_suggestions,
-    "Send the ticked suggestions (demo: nothing is queued).",
+    "Queue the ticked suggestions.",
     read_only=False,
     ui={"visibility": ["app"]},
 )
@@ -259,6 +267,31 @@ async def get_changes(request: Request):
     return JSONResponse({"changes": await run_in_threadpool(work)})
 
 
+def queue_state():
+    """A version of the queue that changes whenever it does, and the queued ids."""
+    rows = []
+    if store.path().exists():
+        with closing(store.open_readonly()) as db:
+            rows = db.execute("select id, revision from changes order by id").fetchall()
+    version = hashlib.sha256(repr([tuple(row) for row in rows]).encode()).hexdigest()[:16]
+    return {"version": version, "ids": [row["id"] for row in rows]}
+
+
+@mcp.custom_route("/changes/wait", methods=["GET"])
+async def wait_for_changes(request: Request):
+    """Long poll: answer once the queue differs from version `since`, or after WAIT_SECONDS."""
+    since = request.query_params.get("since")
+    deadline = time.monotonic() + WAIT_SECONDS
+    while True:
+        found = await run_in_threadpool(queue_state)
+        if found["version"] != since or time.monotonic() >= deadline or STOPPING.is_set():
+            break
+        if await request.is_disconnected():
+            break
+        await asyncio.sleep(WAIT_INTERVAL)
+    return JSONResponse(found)
+
+
 @mcp.custom_route("/changes/resolve", methods=["POST"])
 async def resolve_changes(request: Request):
     if refused := not_json(request):
@@ -315,6 +348,12 @@ def create_app():
     return app
 
 
+class Server(uvicorn.Server):
+    def handle_exit(self, sig, frame):
+        STOPPING.set()
+        super().handle_exit(sig, frame)
+
+
 def new_token():
     if os.environ.get("RUSUBAN_TOKEN", "").strip():
         sys.exit("RUSUBAN_TOKEN is set, which replaces the token file: add the key to it instead")
@@ -340,7 +379,10 @@ def main(argv=None):
     app = create_app()
     source = "RUSUBAN_TOKEN" if os.environ.get("RUSUBAN_TOKEN", "").strip() else auth.token_path()
     print(f"Rusuban MCP server: http://{HOST}:{port}/mcp\nAPI keys from {source}", flush=True)
-    uvicorn.run(app, host=HOST, port=port)
+    try:
+        Server(uvicorn.Config(app, host=HOST, port=port)).run()
+    except KeyboardInterrupt:  # raised again once the server has shut down
+        pass
 
 
 if __name__ == "__main__":

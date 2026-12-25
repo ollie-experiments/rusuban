@@ -122,7 +122,8 @@ note, and agents can revise it (`update_pending_change`) or withdraw it
 to give for more than 3 changes. Queued changes keep the title of the last titled batch that
 touched them.
 
-The add-on can't apply the queue yet. It is served at:
+The add-on can't apply the queue yet, only count it (see [Pending count](#pending-count)).
+It is served at:
 
 - `GET /changes`: each change's `id`, `revision`, `kind`, `note_id`, `data` (proposed
   values), `base` (values when first proposed), `title` (or null) and `stale` (the note has changed since).
@@ -130,8 +131,9 @@ The add-on can't apply the queue yet. It is served at:
   `{"id", "revision"}`; applied ones also echo `data`, and applied new notes give their
   `note_id`. If an agent revised a change after it was fetched, a rejection is ignored and
   an application keeps the revision as a further edit.
+- `GET /changes/wait?since=<version>`: the queue's `version` and `ids`, held until it changes.
 
-### Suggestions (UI demo)
+### Suggestions
 
 `suggest_changes` shows edits, suspensions, unsuspensions and new notes in an
 [MCP App](https://github.com/modelcontextprotocol/ext-apps), for hosts that support them
@@ -143,9 +145,34 @@ earlier unsent sets as out of date. Tick the changes you want
 and press **Send to desktop Anki**, or
 **Reject** with nothing ticked to dismiss the set.
 
-This is only a demo of the interface: **sending queues nothing**. The view calls two tools
-hidden from the agent, `send_suggestions`, `reject_suggestions` and `get_suggestion_status`,
-which save what was sent, rejected or outdated with the synced data, for the last 100 sets.
+Nothing is queued until you send it. The ticked changes then join the queue above, under the
+set's title. They are queued all together or not at all: if one can't be, for example because
+the note has changed since it was suggested, the view says why, and you can untick it.
+
+The view calls three tools hidden from the agent: `send_suggestions`, `reject_suggestions`
+and `get_suggestion_status`. The last 100 sets are saved with the synced data, so the view
+still shows what happened to each after a restart.
+
+## Pending count
+
+While changes are queued, Anki's top toolbar shows **Rusuban (n)**. It updates about a second
+after the queue changes, without syncing.
+
+The add-on uses long polling, so only Anki opens connections, and it works through tunnels and
+Docker:
+
+1. The add-on asks for `GET /changes/wait?since=<version>`, with an empty version at first.
+2. The server answers at once if the queue's version differs. Otherwise it holds the request,
+   checking once a second, for up to 25 seconds.
+3. The reply gives the current `version` and queued `ids`. The add-on shows the count and asks
+   again with that version.
+
+The version is a hash of each queued change's id and revision, so additions, revisions and
+removals all count. If a request fails, the add-on retries after 10 seconds, without a message,
+and keeps showing the last count. It listens from when a profile opens until it closes, and
+reconnects after **Configure** is saved.
+
+Server-Sent Events would give the same delay, but Cloudflare quick tunnels don't support them.
 
 ## What is stored
 

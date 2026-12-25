@@ -130,6 +130,7 @@ const state = {
   status: "open",   // open | sending | sent | rejected | replaced | expired
   sentIds: [],
   failed: false,
+  reason: "",       // why the last send failed
   ticked: new Set(),
   launcher: false,
   reasons: true,    // touch screens: whether the reasons are listed
@@ -250,9 +251,10 @@ async function send() {
     // close the side panel; the sent list then shows in the chat
     if (state.status === "sent" && state.context.displayMode === "fullscreen"
       && state.context.availableDisplayModes?.includes("inline")) setMode("inline");
-  } catch {
+  } catch (error) {
     state.status = "open";
     state.failed = true;
+    state.reason = error.message ?? "";
     render();
   }
 }
@@ -426,7 +428,7 @@ function sendControls() {
     disabled: sending || !state.ticked.size,
   });
   button.addEventListener("click", send);
-  const error = $("span", { className: "error", textContent: state.failed ? "Couldn't send. Nothing was changed." : "" });
+  const error = $("span", { className: "error", textContent: state.failed ? `Couldn't send, so nothing was queued. ${state.reason}` : "" });
   if (sending || state.ticked.size) return [error, button];
   const dismiss = $("button", { className: "reject", textContent: "Reject" });
   dismiss.addEventListener("click", reject);
@@ -496,7 +498,7 @@ function sentCard() {
       $("span", { className: "kinds" },
         ...card.map(({ action }) => $("b", { textContent: action === "unsuspend" ? "Unsusp." : LABELS[action] }))),
       $("div", {}, ...values(card[0], true).filter(Boolean))))),
-    $("div", { className: "done", textContent: "✓ Sent to desktop Anki." }));
+    $("div", { className: "done", textContent: "✓ Queued for desktop Anki." }));
 }
 
 function view() {

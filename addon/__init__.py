@@ -1,8 +1,9 @@
-"""Sends changes to the Rusuban server after each AnkiWeb sync."""
+"""Sends changes to the Rusuban server after each AnkiWeb sync, and shows how many are queued."""
 
 import gzip
 import io
 import json
+import threading
 import urllib.error
 import urllib.request
 from datetime import datetime
@@ -16,6 +17,10 @@ from . import export, settings_dialog
 # ignore any system proxy: the server is on this machine
 _opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 _manual = False
+_pending = 0  # changes queued on the server, as last heard
+_stop = threading.Event()  # set to retire the current listener
+# the server answers within 25 s; after a failure, wait before asking again
+WAIT_TIMEOUT, RETRY_SECONDS = 35, 10
 # keys in mw.pm.profile, which Anki saves separately for each profile
 TOKEN = "rusubanToken"
 LAST_SYNCED = "rusubanLastSynced"
@@ -209,6 +214,60 @@ def sync_both():
     mw.on_sync_button_clicked()
 
 
+def _listen(url, token, stop):
+    """Long poll the queue until stopped. Runs on its own thread, and fails silently."""
+    version = ""
+    while not stop.is_set():
+        try:
+            reply = _request(f"{url}?since={version}", token, timeout=WAIT_TIMEOUT)
+            version, count = reply["version"], len(reply["ids"])
+        except Exception:
+            stop.wait(RETRY_SECONDS)
+            continue
+        if not stop.is_set():
+            mw.taskman.run_on_main(lambda count=count: _show_pending(count, stop))
+
+
+def _show_pending(count, stop):
+    global _pending
+    if stop.is_set() or count == _pending:
+        return
+    _pending = count
+    mw.toolbar.draw()
+
+
+def stop_listening():
+    global _pending
+    _stop.set()
+    _pending = 0
+
+
+def start_listening():
+    """(Re)start the listener for this profile's server and key."""
+    global _stop
+    stop_listening()
+    _stop = threading.Event()
+    url, token = _server()
+    if token:
+        url = url.removesuffix("/sync") + "/changes/wait"
+        threading.Thread(target=_listen, args=(url, token, _stop), daemon=True).start()
+    mw.toolbar.draw()
+
+
+def _explain_pending():
+    tooltip(
+        f"Changes waiting on the Rusuban server: {_pending}. This add-on can't apply them yet.",
+        parent=mw,
+    )
+
+
+def _add_toolbar_link(links, toolbar):
+    if _pending:
+        links.append(
+            toolbar.create_link("rusuban", f"Rusuban ({_pending})", _explain_pending, id="rusuban")
+        )
+
+
 def configure():
     config = mw.addonManager.getConfig(__name__)
     old_key = mw.pm.profile.get(TOKEN, "")
@@ -227,6 +286,7 @@ def configure():
         mw.pm.profile.pop(LAST_SYNCED, None)
     mw.pm.profile[EXCLUDED] = excluded
     mw.pm.save()
+    start_listening()
 
 
 def _setup_menu():
@@ -258,4 +318,7 @@ def _setup_menu():
 
 
 gui_hooks.sync_did_finish.append(after_sync)
+gui_hooks.profile_did_open.append(start_listening)
+gui_hooks.profile_will_close.append(stop_listening)
+gui_hooks.top_toolbar_did_init_links.append(_add_toolbar_link)
 _setup_menu()

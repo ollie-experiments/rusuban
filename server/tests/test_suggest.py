@@ -1,11 +1,11 @@
-"""The suggest_changes demo: what the view is given, and that nothing gets queued."""
+"""suggest_changes: what the view is given, and that only sent items get queued."""
 
 import pytest
 
 from rusuban import changes, suggest
 from rusuban.server import VIEW_URI
 from test_changes import note_id, synced  # noqa: F401  (fixtures)
-from test_sync import setup, sync_endpoint  # noqa: F401  (fixtures)
+from test_sync import push, setup, sync_endpoint  # noqa: F401  (fixtures)
 
 
 def propose(desk, session_id="new_session"):
@@ -19,7 +19,7 @@ def propose(desk, session_id="new_session"):
     ).structured_content
 
 
-def test_suggestions_show_current_values_and_queue_nothing(synced):
+def test_only_sent_suggestions_are_queued(synced):
     desk, _ = synced
     result = propose(desk)
     edit, new = result["items"]
@@ -27,11 +27,13 @@ def test_suggestions_show_current_values_and_queue_nothing(synced):
     assert (edit["reason"], new["reason"]) == ("clearer", None)
     assert (new["notetype"], new["deck"]) == ("Basic", "Default")
     batch = result["batch_id"]
+    assert changes.list_pending_changes()["total"] == 0
     sent = suggest.send_suggestions(batch, [1])
     assert sent == {"status": "sent", "sent": [1]}
     assert suggest.send_suggestions(batch, [0]) == sent  # repeats change nothing
     assert suggest.get_suggestion_status(batch) == sent
-    assert changes.list_pending_changes()["total"] == 0
+    [queued] = changes.list_pending_changes()["changes"]
+    assert (queued["kind"], queued["data"]["front"]) == ("create", "made")
 
 
 def in_session(desk):
@@ -140,3 +142,33 @@ def test_title_reaches_the_view(synced):
     create = suggest.Create(action="create", notetype="basic", deck="default", front="made")
     result = suggest.suggest_changes([create], "new_session", " Renal ")
     assert result.structured_content["title"] == "Renal"
+
+
+def test_sending_queues_edits_and_suspensions_under_the_title(synced):
+    desk, _ = synced
+    nid = note_id(desk)
+    edit = suggest.Edit(action="edit", note_id=nid, front="x")
+    suspend = suggest.Suspend(action="suspend", note_id=nid)
+    batch = suggest.suggest_changes([edit, suspend], "new_session", "Renal").structured_content
+    suggest.send_suggestions(batch["batch_id"], [0, 1])
+    queued = changes.list_pending_changes()["changes"]
+    assert [(c["kind"], c["title"]) for c in queued] == [("edit", "Renal"), ("suspend", "Renal")]
+    assert queued[0]["base"] == {"front": "first"}
+
+
+def test_sending_is_all_or_nothing_if_a_note_has_changed(synced):
+    desk, client = synced
+    nid = note_id(desk)
+    create = suggest.Create(action="create", notetype="Basic", deck="Default", front="made")
+    edit = suggest.Edit(action="edit", note_id=nid, front="x")
+    batch = suggest.suggest_changes([create, edit], "new_session").structured_content["batch_id"]
+    note = desk.col.get_note(nid)
+    note["Front"] = "rewritten"
+    desk.col.update_note(note)
+    desk.sync()
+    push(desk, client)
+    with pytest.raises(ValueError, match="has changed"):
+        suggest.send_suggestions(batch, [0, 1])
+    assert changes.list_pending_changes()["total"] == 0
+    assert suggest.get_suggestion_status(batch) == {"status": "open"}
+    assert suggest.send_suggestions(batch, [0])["status"] == "sent"

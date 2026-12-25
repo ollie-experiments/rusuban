@@ -2,7 +2,7 @@
 
 import pytest
 
-from rusuban import changes, queries, store
+from rusuban import changes, queries, server, store
 from test_sync import push, setup, sync_endpoint  # noqa: F401  (fixtures)
 
 
@@ -203,3 +203,23 @@ def test_old_queue_gains_a_title(synced):
         db.execute("pragma user_version = 4")
     store.upgrade()
     assert changes.edit_note(note_id(desk), front="x")["title"] is None
+
+
+def test_wait_answers_when_the_queue_changes(synced, monkeypatch):
+    desk, client = synced
+    monkeypatch.setattr(server, "WAIT_SECONDS", 0.2)
+    monkeypatch.setattr(server, "WAIT_INTERVAL", 0.05)
+
+    def wait(since=""):
+        return client.get("/changes/wait", params={"since": since}).json()
+
+    empty = wait()
+    assert empty["ids"] == []
+    assert wait(empty["version"]) == empty  # held until the timeout
+    queued = changes.edit_note(note_id(desk), front="one")
+    added = wait(empty["version"])
+    assert added["ids"] == [queued["id"]]
+    changes.edit_note(note_id(desk), front="two")
+    assert wait(added["version"])["version"] != added["version"]  # a revision counts
+    changes.discard_pending_change(queued["id"])
+    assert wait(added["version"]) == empty

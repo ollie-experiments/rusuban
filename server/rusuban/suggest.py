@@ -1,7 +1,7 @@
 """Suggested changes, shown in an MCP App for the user to pick from.
 
-A demo of the UI for now: nothing is ever queued. Batches are saved with the synced data, so
-the view can show which were sent, rejected or replaced, also after a restart.
+Nothing is queued until the user sends the ones they ticked. Batches are saved with the synced
+data, so the view can show which were sent, rejected or replaced, also after a restart.
 """
 
 import json
@@ -57,7 +57,12 @@ def suggest_changes(
             f"Unknown session_id. Use {NEW_SESSION!r} for the first call in a chat, then the"
             " session_id it returns."
         )
-    _remember(batch_id, [item["id"] for item in items], session_id)
+    # what to queue if sent, and the text the user was shown it replacing
+    proposed = [
+        {"change": change.model_dump(exclude={"reason"}), "old": item.get("old", {})}
+        for change, item in zip(changes, items)
+    ]
+    _remember(batch_id, proposed, title, session_id)
 
     counts = []
     for action, noun in NOUNS.items():
@@ -66,7 +71,7 @@ def suggest_changes(
     lines = [_line(item) for item in items]
     text = "\n".join(
         [
-            f"{len(items)} suggested: {', '.join(counts)}. Nothing is queued.",
+            f"{len(items)} suggested: {', '.join(counts)}. Nothing is queued unless the user sends them.",
             f"session_id: {session_id} (pass it to later suggest_changes calls in this chat)",
         ]
         + lines
@@ -80,8 +85,8 @@ def suggest_changes(
 
 
 def send_suggestions(batch_id: str, item_ids: list[int]):
-    """Records the choice for the view; deliberately queues nothing."""
-    with _batch(batch_id) as batch:
+    """Queue the chosen suggestions, all or none."""
+    with _batch(batch_id) as (db, batch):
         if batch is None:
             raise ValueError("These suggestions have expired")
         if batch["replaced"]:
@@ -91,12 +96,18 @@ def send_suggestions(batch_id: str, item_ids: list[int]):
         if not item_ids or not set(item_ids) <= set(batch["ids"]):
             raise ValueError("Choose items from this batch")
         if batch["sent"] is None:  # a repeat call changes nothing
+            if "changes" not in batch:  # saved by a version that couldn't queue
+                raise ValueError("These suggestions have expired")
             batch["sent"] = [i for i in batch["ids"] if i in item_ids]
+            for number in batch["sent"]:
+                result = _queue(db, **batch["changes"][number])
+                if batch["title"] and "id" in result:
+                    queue._retitle(db, result, batch["title"])
         return _status(batch)
 
 
 def reject_suggestions(batch_id: str):
-    with _batch(batch_id) as batch:
+    with _batch(batch_id) as (_, batch):
         if batch is None:  # forgotten, so there is nothing left to dismiss
             return {"status": "rejected"}
         if batch["sent"] is None and not batch["replaced"]:  # otherwise it's already settled
@@ -105,10 +116,26 @@ def reject_suggestions(batch_id: str):
 
 
 def get_suggestion_status(batch_id: str):
-    with _batch(batch_id) as batch:
+    with _batch(batch_id) as (_, batch):
         if batch is None:
             raise ValueError("These suggestions have expired")
         return _status(batch)
+
+
+def _queue(db, change, old):
+    """Queue one suggestion, unless the text it was shown replacing has since changed."""
+    action = change.pop("action")
+    if action == "create":
+        return queue._create(db, **change)
+    note_id = change.pop("note_id")
+    if action == "suspend":
+        return queue._suspend(db, note_id)
+    if action == "unsuspend":
+        return queue._unsuspend(db, note_id)
+    note = queue._note(db, note_id)
+    if any(queue._current(note, key) not in (value, change[key]) for key, value in old.items()):
+        raise ValueError(f"Note {note_id} has changed since this was suggested")
+    return queue._edit(db, note_id, change)
 
 
 def _known_session(session_id):
@@ -117,9 +144,10 @@ def _known_session(session_id):
         return db.execute(query, (session_id,)).fetchone() is not None
 
 
-def _remember(batch_id, ids, session_id):
+def _remember(batch_id, proposed, title, session_id):
     batch = {
-        "session": session_id, "ids": ids, "sent": None, "rejected": False, "replaced": False,
+        "session": session_id, "ids": list(range(len(proposed))), "changes": proposed,
+        "title": title, "sent": None, "rejected": False, "replaced": False,
     }
     with store.writing() as db:
         # a new set makes its chat's earlier open ones out of date
@@ -139,11 +167,11 @@ def _remember(batch_id, ids, session_id):
 
 @contextmanager
 def _batch(batch_id):
-    """A saved batch, or None; changes to it are saved."""
+    """The transaction and a saved batch, or None; changes to the batch are saved."""
     with store.writing() as db:
         row = db.execute("select data from suggestions where id = ?", (batch_id,)).fetchone()
         batch = json.loads(row["data"]) if row else None
-        yield batch
+        yield db, batch
         if batch:
             db.execute(
                 "update suggestions set data = ? where id = ?", (json.dumps(batch), batch_id)
