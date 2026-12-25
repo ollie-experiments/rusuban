@@ -181,3 +181,25 @@ def test_opposite_suspension_replaces_a_stale_one(synced):
         changes.suspend_note(nid)
     changes.unsuspend_note(nid)
     assert [c["kind"] for c in queued(client)] == ["unsuspend"]
+
+
+def test_batch_title_labels_changes_without_revising_them(synced):
+    desk, _ = synced
+    nid = note_id(desk)
+    suspend = changes.Suspend(action="suspend", note_id=nid)
+    assert changes.batch_note([suspend], "Tidy up")[0]["title"] == "Tidy up"
+    again = changes.batch_note([suspend], "Renamed")[0]
+    assert (again["title"], again["revision"]) == ("Renamed", 1)
+    # untitled writes keep it
+    changes.suspend_note(nid)
+    changes.batch_note([suspend], "  ")
+    assert changes.list_pending_changes()["changes"][0]["title"] == "Renamed"
+
+
+def test_old_queue_gains_a_title(synced):
+    desk, _ = synced
+    with store._open() as db:
+        db.execute("alter table changes drop column title")
+        db.execute("pragma user_version = 4")
+    store.upgrade()
+    assert changes.edit_note(note_id(desk), front="x")["title"] is None

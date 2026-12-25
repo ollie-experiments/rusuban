@@ -134,3 +134,9 @@ def test_suspension_can_accompany_an_edit(synced):
     with pytest.raises(ValueError, match="Change 2: .*already has this action"):
         suggest.suggest_changes([edit, edit], "new_session")
     assert changes.list_pending_changes()["total"] == 0
+
+
+def test_title_reaches_the_view(synced):
+    create = suggest.Create(action="create", notetype="basic", deck="default", front="made")
+    result = suggest.suggest_changes([create], "new_session", " Renal ")
+    assert result.structured_content["title"] == "Renal"

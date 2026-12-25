@@ -44,8 +44,11 @@ class _Undo(Exception):
     pass
 
 
-def suggest_changes(changes: list[Item], session_id: str) -> CallToolResult:
+def suggest_changes(
+    changes: list[Item], session_id: str, title: str | None = None
+) -> CallToolResult:
     items = _describe(changes)
+    title = (title or "").strip() or None
     batch_id = secrets.token_urlsafe(9)
     if session_id == NEW_SESSION:
         session_id = secrets.token_urlsafe(6)
@@ -70,7 +73,9 @@ def suggest_changes(changes: list[Item], session_id: str) -> CallToolResult:
     )
     return CallToolResult(
         content=[TextContent(type="text", text=text)],
-        structured_content={"batch_id": batch_id, "session_id": session_id, "items": items},
+        structured_content={
+            "batch_id": batch_id, "session_id": session_id, "title": title, "items": items,
+        },
     )
 
 

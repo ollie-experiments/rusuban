@@ -76,7 +76,7 @@ def create_note(notetype: str, deck: str, front: str, extra: str = ""):
         return _create(db, notetype, deck, front, extra)
 
 
-def batch_note(changes: list[Item]):
+def batch_note(changes: list[Item], title: str | None = None):
     if not 0 < len(changes) <= MAX_BATCH:
         raise ValueError(f"Send between 1 and {MAX_BATCH} changes")
     results = []
@@ -94,6 +94,11 @@ def batch_note(changes: list[Item]):
                     results.append(_create(db, **values))
             except ValueError as error:
                 raise ValueError(f"Change {number}: {error}. Nothing was queued.") from error
+        if title and title.strip():
+            for result in results:
+                # an edit that matches the note already queues nothing, so has no id
+                if "id" in result:
+                    _retitle(db, result, title.strip())
     return results
 
 
@@ -291,6 +296,12 @@ def _decode(row):
 def _get(db, change_id):
     row = db.execute("select * from changes where id = ?", (change_id,)).fetchone()
     return _decode(row) if row else None
+
+
+def _retitle(db, change, title):
+    """A title is only a label, so it doesn't count as a revision."""
+    db.execute("update changes set title = ? where id = ?", (title, change["id"]))
+    change["title"] = title
 
 
 def _find(db, kind, note_id):

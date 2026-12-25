@@ -71,6 +71,11 @@ CLOZE_HELP = (
     " it is easy to memorise, or would be better split into several deletions or a new card."
 )
 
+TITLE_HELP = (
+    " title: a short phrase saying what the changes have in common, e.g. \"Split long renal"
+    " clozes\". Strongly encouraged: always give one for more than 3 changes."
+)
+
 SUGGEST_HELP = (
     "Show the user suggested edits, suspensions, unsuspensions and new notes, to tick the ones"
     " they want. To edit a note and also suspend or unsuspend it, send both items with its"
@@ -164,7 +169,7 @@ tool(queries.review_summary, "Daily reviews, new cards, lapses and retention for
 tool(changes.list_pending_changes, "Changes waiting for the user to apply, 100 at a time.")
 tool(
     suggest.suggest_changes,
-    SUGGEST_HELP + CLOZE_HELP,
+    SUGGEST_HELP + TITLE_HELP + CLOZE_HELP,
     ui={"resourceUri": VIEW_URI},
 )
 # called by the view only, never by the agent
@@ -205,6 +210,8 @@ tool(
     changes.batch_note,
     "Propose up to 100 edits, suspensions, unsuspensions and new notes at once, each with an"
     " action of edit, suspend, unsuspend or create and the same arguments as that tool. All or nothing."
+    " Use this rather than separate calls for related changes."
+    + TITLE_HELP
     + CLOZE_HELP,
     read_only=False,
 )

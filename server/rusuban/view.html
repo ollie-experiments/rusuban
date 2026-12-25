@@ -125,6 +125,7 @@ const state = {
   context: {},
   items: null,
   batch: null,
+  title: null,      // the agent's name for this set
   message: null,    // shown instead of the review: an error, or no result
   status: "open",   // open | sending | sent | rejected | replaced | expired
   sentIds: [],
@@ -207,6 +208,7 @@ function showResult(result) {
   }
   state.batch = content.batch_id;
   state.items = content.items;
+  state.title = content.title;
   state.width = 0;
   decide();
   render();
@@ -435,7 +437,7 @@ function sendControls() {
 function title() {
   const open = state.status === "open" || state.status === "sending";
   if (!state.items || !open || state.context.displayMode === "fullscreen") {
-    return $("span", { className: "title", textContent: "Suggestions" });
+    return $("span", { className: "title", textContent: state.title || "Suggestions" });
   }
   const n = cards(state.items).length;
   const count = (action) => state.items.filter((item) => item.action === action).length;
@@ -443,7 +445,7 @@ function title() {
     ["suspend", "suspend", "suspends"], ["create", "new", "new"]]
     .filter(([action]) => count(action))
     .map(([action, one, many]) => `${count(action)} ${count(action) === 1 ? one : many}`);
-  return $("span", { className: "title", textContent: `${n} suggestion${n === 1 ? "" : "s"}` },
+  return $("span", { className: "title", textContent: state.title || `${n} suggestion${n === 1 ? "" : "s"}` },
     $("span", { className: "counts", textContent: types.join(" · ") }));
 }
 
