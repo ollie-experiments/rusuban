@@ -2,12 +2,13 @@
 
 import time
 from contextlib import closing
-from statistics import median
 
 from . import queries, store
 
 # how many reviews at the overall Again rate are added to a deck's, or a card's, own
 DECK_PRIOR, CARD_PRIOR = 50, 5
+# review cards at this interval or longer are mature; all others are young
+MATURE_DAYS = 21
 FRONT_LENGTH = 150
 
 # Per card, over the first answer of each Anki day: how many were of a card in review,
@@ -52,12 +53,21 @@ def find_difficult_cards(
     ]
     if not cards:
         return "\n".join([*lines, "", "No cards in this scope have a qualifying review."])
-    n, again = sum(c["n"] for c in cards), sum(c["again"] for c in cards)
+    n, again = _totals(cards)
     p = again / n
-    lines.insert(2, f"Cards: {len(cards)}; reviews: {n}; overall Again rate p = {p:.1%}")
+    young, mature = map(_rate, _by_maturity(cards))
+    lines.insert(
+        2,
+        f"Cards: {len(cards)}; reviews: {n}; overall Again rate p = {p:.1%}"
+        f" (young {_percent(young)}, mature {_percent(mature)})",
+    )
 
-    lines += ["", "## Decks", "deck | cards | reviews | again | score | median difficulty"]
-    lines += _tree_lines(_tree(cards), p, min_cards)
+    lines += [
+        "",
+        "## Decks",
+        "deck | cards_young | cards_mature | reviews | again | score | score_young | score_mature",
+    ]
+    lines += _tree_lines(_tree(cards), (p, young, mature), min_cards)
 
     for card in cards:
         card["score"] = score(card["again"], card["n"], p, CARD_PRIOR)
@@ -81,7 +91,7 @@ def _scope(db, decks, include_suspended, args):
     reviewed = {row["card_id"]: row for row in db.execute(REVIEWS, args)}
     sql = (
         "select c.id as card_id, c.note_id, c.ord + 1 as card, d.name as deck, c.lapses,"
-        " c.difficulty, c.stability, c.due_date, n.front from cards c"
+        " c.difficulty, c.stability, c.due_date, c.state, c.interval_days, n.front from cards c"
         " join notes n on n.id = c.note_id left join decks d on d.id = c.deck_id"
     )
     conditions = [f"({' or '.join(where)})"] if where else []
@@ -94,6 +104,28 @@ def _scope(db, decks, include_suspended, args):
         for row in db.execute(sql, ids)
         if (found := reviewed.get(row["card_id"]))
     ]
+
+
+def _totals(cards):
+    return sum(c["n"] for c in cards), sum(c["again"] for c in cards)
+
+
+def _by_maturity(cards):
+    """The young and the mature cards, as they are now rather than when reviewed."""
+    young, mature = [], []
+    for card in cards:
+        is_mature = card["state"] == "review" and card["interval_days"] >= MATURE_DAYS
+        (mature if is_mature else young).append(card)
+    return young, mature
+
+
+def _rate(cards):
+    n, again = _totals(cards)
+    return again / n if n else None
+
+
+def _percent(value):
+    return "-" if value is None else f"{value:.1%}"
 
 
 def _tree(cards):
@@ -109,7 +141,7 @@ def _tree(cards):
     return root["children"].values()
 
 
-def _tree_lines(nodes, p, min_cards, depth=0):
+def _tree_lines(nodes, rates, min_cards, depth=0):
     """Siblings by score, highest first. Small subdecks only count towards their parent."""
     rows = []
     for node in nodes:
@@ -124,17 +156,21 @@ def _tree_lines(nodes, p, min_cards, depth=0):
         cards = node["cards"]
         if depth and len(cards) < min_cards:
             continue
-        n, again = sum(c["n"] for c in cards), sum(c["again"] for c in cards)
-        rows.append((score(again, n, p, DECK_PRIOR), again / n, n, name, node))
+        n, again = _totals(cards)
+        rows.append((score(again, n, rates[0], DECK_PRIOR), again / n, n, name, node))
     lines = []
     for value, rate, n, name, node in sorted(rows, key=lambda r: (-r[0], r[3])):
-        difficulties = [c["difficulty"] for c in node["cards"] if c["difficulty"] is not None]
-        difficulty = f"{median(difficulties):.1f}" if difficulties else "-"
+        groups = _by_maturity(node["cards"])
+        # each group is pulled towards its own overall rate
+        split = [
+            score(*_totals(group)[::-1], p, DECK_PRIOR) if group else None
+            for group, p in zip(groups, rates[1:])
+        ]
         lines.append(
-            f"{'  ' * depth}{name} | {len(node['cards'])} | {n} | {rate:.1%} | {value:.1%}"
-            f" | {difficulty}"
+            f"{'  ' * depth}{name} | {len(groups[0])} | {len(groups[1])} | {n} | {rate:.1%}"
+            f" | {value:.1%} | {_percent(split[0])} | {_percent(split[1])}"
         )
-        lines += _tree_lines(node["children"].values(), p, min_cards, depth + 1)
+        lines += _tree_lines(node["children"].values(), rates, min_cards, depth + 1)
     return lines
 
 

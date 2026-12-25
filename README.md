@@ -114,7 +114,9 @@ to narrow them.
 `find_difficult_cards` lists a deck tree and the hardest cards over the last 90 days. It counts
 a card's first answer of each day, if the card was in review. Filtered deck reviews are left
 out, as the mirror can't tell cramming from reviewing early. Decks and cards are ranked by
-their Again rate, pulled towards the overall rate when there are few reviews.
+their Again rate, pulled towards the overall rate when there are few reviews. The deck tree also
+scores young and mature cards separately, going by each card's current interval: mature means a
+review card at 21 days or more, and young is everything else.
 
 ## Proposing changes
 

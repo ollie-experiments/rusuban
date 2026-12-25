@@ -52,7 +52,8 @@ def mirror(cards):
 def deck_rows(text):
     """The deck table's lines, as (indented name, cards, reviews)."""
     table = text.split("## Decks\n")[1].split("\n\n")[0].splitlines()[1:]
-    return [(row[0], int(row[1]), int(row[2])) for row in (r.split(" | ") for r in table)]
+    rows = (r.split(" | ") for r in table)
+    return [(row[0], int(row[1]) + int(row[2]), int(row[3])) for row in rows]
 
 
 def test_only_the_first_review_of_a_day_in_review_counts():
@@ -86,6 +87,21 @@ def test_subdecks_count_once_and_small_ones_are_hidden():
         ("    Drugs", 3, 3),
         ("Lang::Ja", 1, 1),  # merged with its only child, and listed although small
     ]
+
+
+def test_young_and_mature_go_by_the_card_now():
+    mirror([(2, [(1, 1), (2, 3)]), (2, [(1, 3)]), (2, [(1, 1)]), (4, [(1, 3)])])
+    with store.writing() as db:
+        db.execute("update cards set interval_days = 21 where id in (2, 3, 4)")
+        # a lapse: young, along with the reviews from before it
+        db.execute("update cards set state = 'relearning' where id = 3")
+    text = difficulty.find_difficult_cards(min_cards=1)
+    assert "p = 40.0% (young 66.7%, mature 0.0%)" in text
+    rows = {r[0].strip(): r[1:] for r in (line.split(" | ") for line in text.splitlines())}
+    young, mature = difficulty.score(2, 3, 2 / 3, 50), difficulty.score(0, 1, 0, 50)
+    assert rows["Renal"][:4] == ["2", "1", "4", "50.0%"]
+    assert rows["Renal"][5:] == [f"{young:.1%}", f"{mature:.1%}"]
+    assert rows["Endo"][5:] == ["-", "0.0%"]
 
 
 def test_few_reviews_are_pulled_towards_the_overall_rate():

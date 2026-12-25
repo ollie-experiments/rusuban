@@ -80,7 +80,11 @@ Only the first answer of a card on each day counts, and only if the card was in 
 learning or relearning); filtered deck reviews are left out. again is the share of those reviews
 answered Again. score is that rate pulled towards the overall rate p, as if each deck had 50 more
 reviews (each card 5) at p, so that a few reviews don't dominate; rank by it. Cards are sorted by
-score, then FSRS difficulty. Cards not reviewed in the window aren't represented, and overdue
+score, then FSRS difficulty. In the deck tree, cards_mature are review cards now at an interval of
+21 days or more and cards_young all others, including learning and relearning; score_young and
+score_mature are over all reviews of those cards, pulled towards that group's overall rate. A
+failed mature card usually becomes young, so these don't measure young or mature retention, and
+make mature cards look better. - means no cards. Cards not reviewed in the window aren't represented, and overdue
 cards are failed more often, so backlogged decks look harder.
 decks: names to include, with their subdecks (default all). days: review window. min_cards:
 subdecks with fewer reviewed cards aren't listed, though their parent counts them. max_cards:
