@@ -139,7 +139,7 @@ It is served at:
 [MCP App](https://github.com/modelcontextprotocol/ext-apps), for hosts that support them
 (others get a text summary). A note's edit and
 suspension or unsuspension show as one card, ticked together. It takes the same items as `batch_note`, each with an optional
-`reason` (shown on hover; touch screens have a **Reasons** toggle), plus a required
+`reason` (listed under its card, or shown on hover with the **Reasons** toggle off), plus a required
 `session_id`: `new_session` on the first call in a chat, then the ID that call returns. A new set marks the session's
 earlier unsent sets as out of date. Tick the changes you want
 and press **Send to desktop Anki**, or
