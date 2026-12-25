@@ -25,7 +25,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
-from . import auth, changes, queries, store, suggest
+from . import auth, changes, difficulty, queries, store, suggest
 
 # the Docker image binds 0.0.0.0; see allowed_hosts() for which requests it answers
 HOST = os.environ.get("RUSUBAN_HOST", "127.0.0.1")
@@ -73,6 +73,20 @@ the cloze text. It doesn't search a cloze note's extra.
   "heart fail"*       phrase whose last word is partial
 and, or, not are always operators: to search for the word itself, quote it, e.g.
 "does not cross". There are no synonyms or stemming: use or, e.g. kidney or kidneys."""
+
+DIFFICULTY_HELP = """Show which decks and cards the user struggles with: a deck tree and the
+hardest cards. Use this, not search_notes, for questions about weak areas.
+Only the first answer of a card on each day counts, and only if the card was in review (not
+learning or relearning); filtered deck reviews are left out. again is the share of those reviews
+answered Again. score is that rate pulled towards the overall rate p, as if each deck had 50 more
+reviews (each card 5) at p, so that a few reviews don't dominate; rank by it. Cards are sorted by
+score, then FSRS difficulty. Cards not reviewed in the window aren't represented, and overdue
+cards are failed more often, so backlogged decks look harder.
+decks: names to include, with their subdecks (default all). days: review window. min_cards:
+subdecks with fewer reviewed cards aren't listed, though their parent counts them. max_cards:
+how many cards to list. A card's line has its note id and cN (N of a {{cN:: cloze), again=Again
+presses/reviews in the window, lifetime lapses, diff, stab (days) and due date, then its front.
+Use get_notes for extra or HTML."""
 
 CLOZE_HELP = (
     " Keep each cloze deletion short, ideally under 5 words. For a longer one, consider whether"
@@ -174,6 +188,7 @@ tool(
     structured=False,
 )
 tool(queries.review_summary, "Daily reviews, new cards, lapses and retention for recent days.")
+tool(difficulty.find_difficult_cards, DIFFICULTY_HELP, structured=False)
 tool(changes.list_pending_changes, "Changes waiting for the user to apply, 100 at a time.")
 tool(
     suggest.suggest_changes,

@@ -423,7 +423,7 @@ def test_mcp_endpoint(setup):
     read_only = {t["name"] for t in tools if t["annotations"]["readOnlyHint"]}
     assert read_only == {
         "overview", "list_decks", "search_notes",
-        "get_notes", "review_summary", "list_pending_changes",
+        "get_notes", "review_summary", "list_pending_changes", "find_difficult_cards",
         "suggest_changes", "get_suggestion_status",
     }
     assert {tool["name"] for tool in tools} - read_only == {

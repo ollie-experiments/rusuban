@@ -109,6 +109,13 @@ cards are, in searches, in suspended counts and when unsuspending, which unsuspe
 Searches with more than 100 results fail, asking the agent
 to narrow them.
 
+## Finding difficult cards
+
+`find_difficult_cards` lists a deck tree and the hardest cards over the last 90 days. It counts
+a card's first answer of each day, if the card was in review. Filtered deck reviews are left
+out, as the mirror can't tell cramming from reviewing early. Decks and cards are ranked by
+their Again rate, pulled towards the overall rate when there are few reviews.
+
 ## Proposing changes
 
 Agents can edit a note's text, suspend or unsuspend it, or create one (`edit_note`,
