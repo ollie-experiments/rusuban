@@ -315,6 +315,12 @@ def _retitle(db, change, title):
     change["title"] = title
 
 
+def _explain(db, change, reason):
+    """Like a title, a reason is for the user, so it doesn't count as a revision."""
+    db.execute("update changes set reason = ? where id = ?", (reason, change["id"]))
+    change["reason"] = reason
+
+
 def _find(db, kind, note_id):
     query = "select * from changes where kind = ? and note_id = ?"
     row = db.execute(query, (kind, note_id)).fetchone()

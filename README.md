@@ -126,7 +126,7 @@ The add-on can't apply the queue yet, only count it (see [Pending count](#pendin
 It is served at:
 
 - `GET /changes`: each change's `id`, `revision`, `kind`, `note_id`, `data` (proposed
-  values), `base` (values when first proposed), `title` (or null) and `stale` (the note has changed since).
+  values), `base` (values when first proposed), `title` (or null), `reason` (from `suggest_changes`, or null) and `stale` (the note has changed since).
 - `POST /changes/resolve` with `{"applied": [...], "rejected": [...]}`. Each entry is
   `{"id", "revision"}`; applied ones also echo `data`, and applied new notes give their
   `note_id`. If an agent revised a change after it was fetched, a rejection is ignored and
@@ -139,7 +139,7 @@ It is served at:
 [MCP App](https://github.com/modelcontextprotocol/ext-apps), for hosts that support them
 (others get a text summary). A note's edit and
 suspension or unsuspension show as one card, ticked together. It takes the same items as `batch_note`, each with an optional
-`reason` (shown on hover; touch screens have a **Reasons** toggle), plus a required
+`reason` (listed under its card, or shown on hover with the **Reasons** toggle off), plus a required
 `session_id`: `new_session` on the first call in a chat, then the ID that call returns. A new set marks the session's
 earlier unsent sets as out of date. Tick the changes you want
 and press **Send to desktop Anki**, or

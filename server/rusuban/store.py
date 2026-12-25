@@ -41,12 +41,12 @@ create index if not exists revlog_card on revlog (card_id);
 -- proposals from agents, waiting for the user; syncing never touches them
 create table if not exists changes (
     id integer primary key autoincrement, revision integer, kind text, note_id integer,
-    data text, base text, created_at real, updated_at real, title text);
+    data text, base text, created_at real, updated_at real, title text, reason text);
 -- sets shown by suggest_changes, so that their views outlive a restart
 create table if not exists suggestions (id text primary key, data text);
 """
 # bump when tables need altering, or those derived from notes rebuilding
-INDEX_VERSION = 5
+INDEX_VERSION = 6
 # suffix lookups need at least this many characters, and skip junk such as base64
 SUFFIX_MIN, WORD_MAX = 3, 100
 CLOZE = re.compile(r"\{\{c\d+(,\d+)*::")
@@ -133,8 +133,10 @@ def _upgrade(db):
                 db.execute("delete from meta where key = 'usn'")
             if "tags" in columns:
                 _drop_tags(db)
-            if "title" not in {row[1] for row in db.execute("pragma table_info(changes)")}:
-                db.execute("alter table changes add column title text")
+            queued = {row[1] for row in db.execute("pragma table_info(changes)")}
+            for column in ("title", "reason"):
+                if column not in queued:
+                    db.execute(f"alter table changes add column {column} text")
             notes = db.execute("select id, front, extra from notes").fetchall()
             db.execute("drop table notes_fts")
             db.execute(FTS_TABLE)

@@ -41,7 +41,7 @@ button:disabled { background: var(--off); color: var(--off-ink); cursor: default
 .note { padding: 14px 16px; font-size: 14px; color: var(--muted); }
 
 .row { display: flex; gap: 12px; align-items: flex-start; padding: 14px 16px; border-top: 1px solid var(--line); cursor: pointer; }
-.row input { width: 20px; height: 20px; margin: 0; flex: none; accent-color: var(--accent); }
+.row input, .all input { width: 20px; height: 20px; margin: 0; flex: none; accent-color: var(--accent); }
 .body { display: flex; flex-direction: column; gap: 6px; min-width: 0; flex: 1; }
 .meta { display: flex; align-items: flex-start; column-gap: 10px; font-size: 13px; line-height: 20px; color: var(--muted); }
 .kinds { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
@@ -57,9 +57,9 @@ button:disabled { background: var(--off); color: var(--off-ink); cursor: default
 .html[data-prefix]::before { content: attr(data-prefix); position: absolute; left: 0; font-weight: 600; }
 .new { color: var(--new); }
 
-.row { position: relative; }
-/* at the cursor, or under the card when opened by keyboard */
-.why { position: absolute; top: var(--y, calc(100% - 4px)); left: var(--x, 48px); z-index: 2; pointer-events: none;
+.all { display: flex; gap: 12px; align-items: center; padding: 10px 16px; border-top: 1px solid var(--line); font-size: 13px; line-height: 20px; color: var(--muted); cursor: pointer; }
+/* fixed, so that it never adds to the scroll height; placed by placeReason */
+.why { position: fixed; top: 0; left: 0; z-index: 2; pointer-events: none;
   display: flex; gap: 7px; width: max-content; max-width: min(360px, calc(100% - 64px));
   padding: 8px 12px 8px 10px; border-radius: 4px; background: var(--card); color: color-mix(in srgb, var(--ink) 80%, var(--card)); border: 1px solid var(--line); font-size: 13px; line-height: 18px;
   box-shadow: 0 2px 8px rgb(0 0 0 / .08); visibility: hidden; }
@@ -70,20 +70,20 @@ button:disabled { background: var(--off); color: var(--off-ink); cursor: default
     backdrop-filter: blur(4px); }
   .row .why svg { color: inherit; }
 }
-/* touch screens can't hover, so a header toggle lists every reason under its card */
 .why > span { white-space: pre-line; }
 .why svg { flex: none; color: var(--muted); }
-.reasons { display: none; align-items: center; gap: 6px; height: 32px; padding: 0 6px; background: transparent; color: var(--muted); }
+.reasons { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 6px; background: transparent; color: var(--muted); }
 .switch { position: relative; width: 36px; height: 22px; border-radius: 11px; background: var(--off); transition: background .2s; }
 .switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%;
   background: #fff; box-shadow: 0 1px 3px rgb(0 0 0 / .3); transition: transform .2s; }
 .on .switch { background: var(--accent); }
 .on .switch::after { transform: translateX(14px); }
+/* the header toggle lists every reason under its card, instead of on hover */
+.show-reasons .why { position: static; visibility: visible; width: auto; max-width: none; margin-top: 2px;
+  color: color-mix(in srgb, var(--ink) 80%, var(--card)); border: 0; box-shadow: none; background: var(--sent); backdrop-filter: none; }
+.show-reasons .row .why svg { color: var(--muted); }
 @media (hover: none) {
-  .reasons { display: inline-flex; }
   .mode span { display: none; }  /* the icon alone leaves room for the switch */
-  .show-reasons .why { position: static; visibility: visible; width: auto; max-width: none; margin-top: 2px;
-    border: 0; box-shadow: none; background: var(--sent); }
 }
 .cz { text-decoration: underline 2px; text-decoration-color: color-mix(in srgb, currentColor 45%, transparent); text-underline-offset: 4px; }
 sup { font-size: 11px; line-height: 0; margin-left: 2px; }
@@ -104,9 +104,9 @@ sup { font-size: 11px; line-height: 0; margin-left: 2px; }
 .fullscreen, .fullscreen body, .fullscreen #app { height: 100%; }
 .fullscreen body { overflow: hidden; }
 .fullscreen .card { display: flex; flex-direction: column; height: 100%; }
-.fullscreen .head, .fullscreen .foot { flex: none; }
+.fullscreen .head, .fullscreen .all, .fullscreen .foot { flex: none; }
 .fullscreen .list { flex: 1; min-height: 0; overflow: auto; }
-.fullscreen .list > *, .fullscreen .head, .fullscreen .foot { padding-left: max(16px, calc((100% - 720px) / 2)); padding-right: max(16px, calc((100% - 720px) / 2)); }
+.fullscreen .list > *, .fullscreen .head, .fullscreen .all, .fullscreen .foot { padding-left: max(16px, calc((100% - 720px) / 2)); padding-right: max(16px, calc((100% - 720px) / 2)); }
 .mode { display: flex; align-items: center; gap: 6px; height: 32px; margin-right: -8px; padding: 0 8px; background: transparent; color: var(--muted); }
 </style>
 </head>
@@ -133,7 +133,7 @@ const state = {
   reason: "",       // why the last send failed
   ticked: new Set(),
   launcher: false,
-  reasons: true,    // touch screens: whether the reasons are listed
+  reasons: true,    // whether the reasons are listed under their cards
   width: 0,         // the width `launcher` was decided at
 };
 
@@ -357,19 +357,22 @@ function values(item, compact) {
   });
 }
 
-/** Keep the reason below and right of the mouse. */
-function followCursor(row, why) {
-  row.addEventListener("pointermove", (event) => {
-    if (event.pointerType !== "mouse") return;
+/** Keep the reason below and right of the mouse, or under the card when focused by keyboard. */
+function placeReason(row, why) {
+  const place = (x, y) => {
+    const right = row.getBoundingClientRect().right - why.offsetWidth - 8;
+    why.style.left = `${Math.min(x, right)}px`;
+    why.style.top = `${y}px`;
+  };
+  const follow = (event) => {
+    if (event.pointerType === "mouse") place(event.clientX + 12, event.clientY + 54);
+  };
+  row.addEventListener("pointerenter", follow);
+  row.addEventListener("pointermove", follow);
+  row.addEventListener("focusin", () => {
     const box = row.getBoundingClientRect();
-    const x = Math.min(event.clientX - box.left + 12, box.width - why.offsetWidth - 8);
-    // above the cursor instead if the frame would cut it off
-    const fits = event.clientY + 54 + why.offsetHeight <= window.innerHeight;
-    const y = event.clientY - box.top + (fits ? 54 : -why.offsetHeight - 24);
-    row.style.setProperty("--x", `${x}px`);
-    row.style.setProperty("--y", `${y}px`);
+    place(box.left + 48, box.bottom - 4);
   });
-  row.addEventListener("pointerleave", () => row.removeAttribute("style"));
 }
 
 function reasonBox(reason) {
@@ -398,9 +401,7 @@ function row(card) {
   const box = $("input", { type: "checkbox", checked: state.ticked.has(item.id), disabled: state.status === "sending" });
   box.addEventListener("change", () => {
     for (const { id } of card) state.ticked[box.checked ? "add" : "delete"](id);
-    state.failed = false;
-    // only the footer depends on the ticks; rebuilding the rows would lose the popup's position
-    app.querySelector(".foot").replaceChildren(...sendControls());
+    ticksChanged();
   });
   const reason = card.map((each) => each.reason).filter(Boolean).join("\n");
   const why = reason ? reasonBox(reason) : null;
@@ -412,9 +413,32 @@ function row(card) {
         $("span", { className: "deck", textContent: item.deck.split("::").join(" > ") })),
       ...values(item, false).filter(Boolean),
       why));
-  if (why) followCursor(label, why);
+  if (why) placeReason(label, why);
   label.dataset.item = card.map(({ id }) => id).join(" ");
   return label;
+}
+
+/** Updated in place: rebuilding the rows would lose the popup's position. */
+function ticksChanged() {
+  state.failed = false;
+  syncSelectAll(app.querySelector(".all input"));
+  app.querySelector(".foot").replaceChildren(...sendControls());
+}
+
+function syncSelectAll(box) {
+  box.checked = state.items.every(({ id }) => state.ticked.has(id));
+  box.indeterminate = !box.checked && state.ticked.size > 0;
+}
+
+function selectAll() {
+  const box = $("input", { type: "checkbox", disabled: state.status === "sending" });
+  syncSelectAll(box);
+  box.addEventListener("change", () => {
+    for (const { id } of state.items) state.ticked[box.checked ? "add" : "delete"](id);
+    for (const each of app.querySelectorAll(".row input")) each.checked = box.checked;
+    ticksChanged();
+  });
+  return $("label", { className: "all" }, box, "Select all");
 }
 
 const setMode = (mode) => request("ui/request-display-mode", { mode })
@@ -487,6 +511,7 @@ function reasonsToggle() {
 
 const reviewCard = () => $("div", { className: `card${state.reasons ? " show-reasons" : ""}` },
   header(reasonsToggle(), modeButton()),
+  selectAll(),
   $("div", { className: "list" }, ...cards(state.items).map(row)),
   $("div", { className: "foot" }, ...sendControls()));
 
